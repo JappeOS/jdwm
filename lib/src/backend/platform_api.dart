@@ -210,7 +210,19 @@ class PlatformApi extends _$PlatformApi {
     return state.platform.invokeMethod("startup_complete");
   }
 
+  bool _clientInputEnabled = true;
+  int _clientInputRevision = 0;
+
+  /// Completes after the native seat has applied the gate and cleared grabs.
+  Future<void> setClientInputEnabled(bool enabled) async {
+    final revision = ++_clientInputRevision;
+    _clientInputEnabled = false;
+    await state.platform.invokeMethod('set_client_input_enabled', enabled);
+    if (revision == _clientInputRevision) _clientInputEnabled = enabled;
+  }
+
   Future<void> pointerHoversView(int viewId, Offset position) {
+    if (!_clientInputEnabled) return Future<void>.value();
     return state.platform.invokeMethod("pointer_hover", {
       "view_id": viewId,
       "x": position.dx,
@@ -219,6 +231,7 @@ class PlatformApi extends _$PlatformApi {
   }
 
   Future<void> sendMouseButtonEventToView(int button, bool isPressed) {
+    if (!_clientInputEnabled) return Future<void>.value();
     // One might find surprising that the view id is not sent to the platform. This is because the view id is only sent
     // when the pointer moves, and when a button event happens, the platform already knows which view it hovers.
     return state.platform.invokeMethod("mouse_button_event", {
@@ -232,6 +245,7 @@ class PlatformApi extends _$PlatformApi {
   }
 
   Future<void> activateWindow(int viewId, bool activate) {
+    if (!_clientInputEnabled && activate) return Future<void>.value();
     return state.platform.invokeMethod('activate_window', [viewId, activate]);
   }
 
@@ -247,6 +261,7 @@ class PlatformApi extends _$PlatformApi {
   }
 
   Future<void> touchDown(int viewId, int touchId, Offset position) {
+    if (!_clientInputEnabled) return Future<void>.value();
     return state.platform.invokeMethod('touch_down', {
       "view_id": viewId,
       "touch_id": touchId,
@@ -256,6 +271,7 @@ class PlatformApi extends _$PlatformApi {
   }
 
   Future<void> touchMotion(int touchId, Offset position) {
+    if (!_clientInputEnabled) return Future<void>.value();
     return state.platform.invokeMethod('touch_motion', {
       "touch_id": touchId,
       "x": position.dx,
@@ -264,18 +280,21 @@ class PlatformApi extends _$PlatformApi {
   }
 
   Future<void> touchUp(int touchId) {
+    if (!_clientInputEnabled) return Future<void>.value();
     return state.platform.invokeMethod('touch_up', {
       "touch_id": touchId,
     });
   }
 
   Future<void> touchCancel(int touchId) {
+    if (!_clientInputEnabled) return Future<void>.value();
     return state.platform.invokeMethod('touch_cancel', {
       "touch_id": touchId,
     });
   }
 
   Future<void> insertText(int viewId, String text) {
+    if (!_clientInputEnabled && viewId != 0) return Future<void>.value();
     return state.platform.invokeMethod('insert_text', {
       "view_id": viewId,
       "text": text,
@@ -283,6 +302,7 @@ class PlatformApi extends _$PlatformApi {
   }
 
   Future<void> emulateKeyCode(int viewId, int keyCode) {
+    if (!_clientInputEnabled && viewId != 0) return Future<void>.value();
     return state.platform.invokeMethod('emulate_keycode', {
       "view_id": viewId,
       "keycode": keyCode,

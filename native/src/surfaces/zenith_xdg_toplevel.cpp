@@ -133,6 +133,7 @@ void zenith_xdg_toplevel_commit(wl_listener* listener, void* data) {
 
 void ZenithXdgToplevel::focus(bool focus) const {
 	auto* server = ZenithServer::instance();
+	if (focus && !server->client_input.enabled()) return;
 	wlr_seat* seat = server->seat;
 	wlr_xdg_surface* xdg_surface = xdg_toplevel->base;
 	wlr_surface* surface = xdg_surface->surface;

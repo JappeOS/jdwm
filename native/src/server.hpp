@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include "output.hpp"
 #include "input/keyboard.hpp"
+#include "input/client_input_gate.hpp"
 #include "input/pointer.hpp"
 #include "input/touch.hpp"
 #include "input/text_input.hpp"
@@ -68,6 +69,8 @@ public:
 	~ZenithServer();
 	void request_shutdown(int status = 0); // Wayland thread only.
 	void shutdown();
+	void set_client_input_enabled(bool enabled); // Wayland thread only.
+	zenith::ClientInputGate client_input;
 	bool is_shutting_down() const { return shutting_down.load(std::memory_order_acquire); }
 
 	std::thread::id main_thread_id;

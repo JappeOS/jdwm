@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:jdwm/src/backend/platform_api.dart';
 import 'package:jdwm/src/input/mouse_button_tracker.dart';
@@ -24,6 +23,15 @@ class PointerFocusManager {
   ({int id, RenderBox box})? _pressed;
   bool _updatePending = false;
   bool _enterPending = false;
+
+  void reset() {
+    _hovered = null;
+    _pressed = null;
+    _routedView = null;
+    _routedPosition = null;
+    _enterPending = false;
+    _ref.read(mouseButtonTrackerProvider).trackButtonChanges(0);
+  }
 
   void enterSurface(int viewId, RenderBox box, Offset globalPosition) {
     _hovered = (id: viewId, box: box);

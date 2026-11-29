@@ -896,7 +896,7 @@ void server_update_pointer_constraint(ZenithServer* server) {
 	}
 	wlr_surface* focused = server->seat->pointer_state.focused_surface;
 	wlr_pointer_constraint_v1* constraint = nullptr;
-	if (focused != nullptr) {
+	if (server->client_input.enabled() && focused != nullptr) {
 		constraint = wlr_pointer_constraints_v1_constraint_for_surface(
 			server->pointer_constraints,
 			focused,

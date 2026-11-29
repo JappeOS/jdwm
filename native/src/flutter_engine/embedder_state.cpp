@@ -321,6 +321,8 @@ void EmbedderState::register_platform_api() {
 			  const std::string& method_name = call.method_name();
 			  if (method_name == "startup_complete") {
 				  startup_complete(server, call, std::move(result));
+			  } else if (method_name == "set_client_input_enabled") {
+				  set_client_input_enabled(server, call, std::move(result));
 			  } else if (method_name == "activate_window") {
 				  activate_window(server, call, std::move(result));
 			  } else if (method_name == "pointer_hover") {
@@ -485,6 +487,7 @@ void EmbedderState::send_pointer_event(FlutterPointerEvent pointer_event) {
 }
 
 void EmbedderState::send_key_event(const KeyboardKeyEventMessage& message) {
+	const auto input_token = ZenithServer::instance()->client_input.token();
 	callable_queue.enqueue([=] {
 		rapidjson::Document json;
 		json.SetObject();
@@ -520,7 +523,7 @@ void EmbedderState::send_key_event(const KeyboardKeyEventMessage& message) {
 			}
 		}
 
-		key_event_channel->Send(json, [this, message](const uint8_t* reply, size_t reply_size) {
+		key_event_channel->Send(json, [this, message, input_token](const uint8_t* reply, size_t reply_size) {
 			bool handled = false;
 			if (reply != nullptr && reply_size > 0) {
 				auto obj = flutter::JsonMessageCodec::GetInstance().DecodeMessage(reply, reply_size);
@@ -536,7 +539,8 @@ void EmbedderState::send_key_event(const KeyboardKeyEventMessage& message) {
 			}
 
 			if (!text_input_client.has_value() && message.state != KeyboardKeyState::repeat) {
-				ZenithServer::instance()->callable_queue.enqueue([message] {
+				ZenithServer::instance()->callable_queue.enqueue([message, input_token] {
+					if (!ZenithServer::instance()->client_input.allows(input_token)) return;
 					uint32_t wlr_state = message.state == KeyboardKeyState::press ? WL_KEYBOARD_KEY_STATE_PRESSED
 					                                                              : WL_KEYBOARD_KEY_STATE_RELEASED;
 

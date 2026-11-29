@@ -99,3 +99,6 @@ void set_cursor_visible(ZenithServer* server,
 void lock_cursor(ZenithServer* server,
                  const flutter::MethodCall<>& call,
                  std::unique_ptr<flutter::MethodResult<>>&& result);
+
+void set_client_input_enabled(ZenithServer* server, const flutter::MethodCall<>& call,
+                             std::unique_ptr<flutter::MethodResult<>>&& result);

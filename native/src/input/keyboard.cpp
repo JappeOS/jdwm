@@ -62,7 +62,8 @@ void keyboard_handle_modifiers(wl_listener* listener, void* data) {
 	 */
 	wlr_seat_set_keyboard(seat, wlr_keyboard_from_input_device(keyboard->device));
 	/* Send modifiers to the client. */
-	wlr_seat_keyboard_notify_modifiers(seat, &wlr_keyboard_from_input_device(keyboard->device)->modifiers);
+	if (keyboard->server->client_input.enabled())
+		wlr_seat_keyboard_notify_modifiers(seat, &wlr_keyboard_from_input_device(keyboard->device)->modifiers);
 }
 
 void keyboard_handle_key(wl_listener* listener, void* data) {

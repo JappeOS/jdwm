@@ -14,6 +14,8 @@ import 'package:jdwm/src/util/flutter_frame_trace.dart';
 
 import '../zenith_backend.dart';
 import 'client_cursor.dart';
+import 'input/pointer_focus_manager.dart';
+import 'ui/common/window_layer.dart';
 import 'monitor_region.dart';
 import 'window_entry.dart';
 import 'window_metadata.dart';
@@ -64,6 +66,12 @@ class WindowManager extends StatefulWidget {
       monitorOverlayBuilder;
   final bool enableZenithBackend;
 
+  /// Whether application windows and popups are painted and can receive input.
+  /// Hidden windows retain their state. Monitor backgrounds/overlays remain
+  /// interactive. Showing windows does not restore their old keyboard focus.
+  /// Native input is disabled and acknowledged before windows stop painting.
+  final bool windowsVisible;
+
   const WindowManager({
     super.key,
     this.monitors = const [],
@@ -71,6 +79,7 @@ class WindowManager extends StatefulWidget {
     this.monitorBuilder,
     this.monitorOverlayBuilder,
     this.enableZenithBackend = true,
+    this.windowsVisible = true,
   });
 
   @override
@@ -82,6 +91,43 @@ class WindowManager extends StatefulWidget {
 }
 
 class WindowManagerState extends State<WindowManager> {
+  bool _clientInputReady = true;
+  late bool _paintWindows;
+  int _visibilityRevision = 0;
+  bool get windowsVisible => widget.windowsVisible && _clientInputReady;
+
+  Future<void> _syncWindowVisibility() async {
+    final revision = ++_visibilityRevision;
+    final visible = widget.windowsVisible;
+    if (!visible) endClientCursor();
+    _clientInputReady = false;
+    final container = _backendContainer;
+    if (container == null) {
+      _clientInputReady = true;
+      _paintWindows = visible;
+      return;
+    }
+    container.read(pointerFocusManagerProvider).reset();
+    try {
+      await container
+          .read(platformApiProvider.notifier)
+          .setClientInputEnabled(visible);
+      if (!mounted || revision != _visibilityRevision) return;
+      setState(() {
+        _clientInputReady = true;
+        _paintWindows = visible;
+      });
+    } catch (error, stack) {
+      // Never silently fall back to visual-only hiding on an older backend.
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'jdwm',
+        context: ErrorDescription('configuring client input'),
+      ));
+    }
+  }
+
   static const _autoMonitorId = '__jdwm_auto_monitor__';
 
   final GlobalKey<WindowHierarchyState> _hierarchyKey = GlobalKey();
@@ -145,6 +191,7 @@ class WindowManagerState extends State<WindowManager> {
   @override
   void initState() {
     super.initState();
+    _paintWindows = widget.windowsVisible;
     FlutterFrameTrace.attach();
     _syncRegionKeys(widget.monitors);
     if (widget.enableZenithBackend) {
@@ -155,6 +202,9 @@ class WindowManagerState extends State<WindowManager> {
   @override
   void didUpdateWidget(covariant WindowManager oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.windowsVisible != widget.windowsVisible) {
+      unawaited(_syncWindowVisibility());
+    }
     if (oldWidget.monitors != widget.monitors) {
       _syncRegionKeys(widget.monitors);
     }
@@ -186,6 +236,7 @@ class WindowManagerState extends State<WindowManager> {
 
     final platformApi = _backendContainer!.read(platformApiProvider.notifier);
     platformApi.init();
+    unawaited(_syncWindowVisibility());
     _metadataSubscription = _backendContainer!.listen(windowMetadataProvider,
         (_, __) => _notifyWindowStateListeners());
     unawaited(
@@ -663,6 +714,7 @@ class WindowManagerState extends State<WindowManager> {
 
   /// Restores and focuses a window.
   void activateWindow(WindowEntry entry) {
+    if (!windowsVisible) return;
     if (!getAllWindows().contains(entry)) return;
 
     final viewId = entry.backendViewId;
@@ -682,6 +734,7 @@ class WindowManagerState extends State<WindowManager> {
   /// Ensures z-order focus is updated once and backend keyboard focus stays
   /// single-owner (no two active backend windows).
   void requestFocus(WindowEntry entry) {
+    if (!windowsVisible) return;
     final orderChanged =
         _hierarchyKey.currentState?.requestWindowFocus(entry) ?? false;
 
@@ -1066,13 +1119,15 @@ class WindowManagerState extends State<WindowManager> {
 
             // Layer 3: the single window stack, sized to the full global area
             Positioned.fill(
-              child: WindowHierarchy(
-                key: _hierarchyKey,
+              child: WindowLayer(
+                visible: _paintWindows,
+                inputEnabled: windowsVisible,
+                child: Stack(children: [
+                  Positioned.fill(child: WindowHierarchy(key: _hierarchyKey)),
+                  if (widget.enableZenithBackend) const PopupStack(),
+                ]),
               ),
             ),
-
-            // Layer 4: popups from the backend compositor
-            if (widget.enableZenithBackend) const PopupStack(),
 
             // Layer 5: per-monitor overlays (e.g. monitor-specific toolbars)
             if (widget.monitorOverlayBuilder != null) ...[
@@ -1095,7 +1150,7 @@ class WindowManagerState extends State<WindowManager> {
                     valueListenable: _clientCursor,
                     builder: (context, cursor, _) => Stack(
                       clipBehavior: Clip.none,
-                      children: [if (cursor != null) cursor],
+                      children: [if (windowsVisible && cursor != null) cursor],
                     ),
                   ),
                 ),

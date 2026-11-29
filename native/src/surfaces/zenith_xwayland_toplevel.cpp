@@ -164,6 +164,7 @@ const char* ZenithXwaylandToplevel::protocol() const {
 
 void ZenithXwaylandToplevel::focus(bool focus_value) const {
 	auto* server = ZenithServer::instance();
+	if (focus_value && !server->client_input.enabled()) return;
 	auto* seat = server->seat;
 	auto* surface = xwayland_surface->surface;
 	if (surface == nullptr) {

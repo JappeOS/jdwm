@@ -26,6 +26,27 @@ extern "C" {
 #undef static
 }
 
+// Capture the visibility interval as well as checking at delivery time.
+static void enqueue_client_input(ZenithServer* server, std::function<void()> action) {
+	const auto token = server->client_input.token();
+	server->callable_queue.enqueue([server, token, action = std::move(action)] {
+		if (server->client_input.allows(token)) action();
+	});
+}
+
+void set_client_input_enabled(
+	ZenithServer* server,
+	const flutter::MethodCall<>& call,
+    std::unique_ptr<flutter::MethodResult<>>&& result
+) {
+	const bool enabled = std::get<bool>(call.arguments()[0]);
+	auto reply = std::shared_ptr<flutter::MethodResult<>>(std::move(result));
+	server->callable_queue.enqueue([server, enabled, reply] {
+		server->set_client_input_enabled(enabled);
+		server->embedder_state->callable_queue.enqueue([reply] { reply->Success(); });
+	});
+}
+
 static bool encodable_to_double(const flutter::EncodableValue& value, double* out) {
 	if (out == nullptr) {
 		return false;
@@ -147,7 +168,9 @@ void activate_window(ZenithServer* server,
 	size_t view_id = list[0].LongValue();
 	bool activate = std::get<bool>(list[1]);
 
-	server->callable_queue.enqueue([server, view_id, activate] {
+	const auto token = server->client_input.token();
+	server->callable_queue.enqueue([server, view_id, activate, token] {
+		if (activate && !server->client_input.allows(token)) return;
 		auto view_it = server->toplevels.find(view_id);
 		if (view_it == server->toplevels.end()) {
 			return;
@@ -169,13 +192,13 @@ void pointer_hover(ZenithServer* server,
 	double y = std::get<double>(args[flutter::EncodableValue("y")]);
 	size_t view_id = args[flutter::EncodableValue("view_id")].LongValue();
 
-	server->callable_queue.enqueue([server, x, y, view_id] {
+	enqueue_client_input(server, [server, x, y, view_id] {
 		auto view_it = server->surfaces.find(view_id);
 		if (view_it == server->surfaces.end()) {
 			zenith::xwayland_input::log_missing_surface_debug(view_id, x, y);
 			return;
 		}
-		
+
 		ZenithSurface* view = view_it->second.get();
 		if (!view->surface->mapped)
 			return; // A hover may be queued across unmap.
@@ -361,7 +384,7 @@ void mouse_button_event(ZenithServer* server, const flutter::MethodCall<>& call,
 		return;
 	}
 
-	server->callable_queue.enqueue([server, linux_button, is_pressed] {
+	enqueue_client_input(server, [server, linux_button, is_pressed] {
 		zenith::xwayland_input::log_button_focus_debug("before-button", server, linux_button, is_pressed);
 		wlr_seat_pointer_notify_button(server->seat, current_time_milliseconds(), linux_button,
 		                               is_pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
@@ -408,7 +431,7 @@ void touch_down(ZenithServer* server, const flutter::MethodCall<>& call,
 	auto x = std::get<double>(args[flutter::EncodableValue("x")]);
 	auto y = std::get<double>(args[flutter::EncodableValue("y")]);
 
-	server->callable_queue.enqueue([server, view_id, touch_id, x, y] {
+	enqueue_client_input(server, [server, view_id, touch_id, x, y] {
 		auto view_it = server->surfaces.find(view_id);
 		if (view_it == server->surfaces.end()) {
 			return;
@@ -430,7 +453,7 @@ void touch_motion(ZenithServer* server, const flutter::MethodCall<>& call,
 	auto x = std::get<double>(args[flutter::EncodableValue("x")]);
 	auto y = std::get<double>(args[flutter::EncodableValue("y")]);
 
-	server->callable_queue.enqueue([server, touch_id, x, y] {
+	enqueue_client_input(server, [server, touch_id, x, y] {
 		wlr_seat_touch_notify_motion(server->seat, current_time_milliseconds(), touch_id, x, y);
 		wlr_seat_touch_notify_frame(server->seat);
 	});
@@ -444,7 +467,7 @@ void touch_up(ZenithServer* server, const flutter::MethodCall<>& call,
 	flutter::EncodableMap args = std::get<flutter::EncodableMap>(call.arguments()[0]);
 	auto touch_id = std::get<int>(args[flutter::EncodableValue("touch_id")]);
 
-	server->callable_queue.enqueue([server, touch_id] {
+	enqueue_client_input(server, [server, touch_id] {
 		wlr_seat_touch_notify_up(server->seat, current_time_milliseconds(), touch_id);
 		wlr_seat_touch_notify_frame(server->seat);
 	});
@@ -458,7 +481,7 @@ void touch_cancel(ZenithServer* server, const flutter::MethodCall<>& call,
 	flutter::EncodableMap args = std::get<flutter::EncodableMap>(call.arguments()[0]);
 	auto touch_id = std::get<int>(args[flutter::EncodableValue("touch_id")]);
 
-	server->callable_queue.enqueue([server, touch_id] {
+	enqueue_client_input(server, [server, touch_id] {
 		wlr_touch_point* point = wlr_seat_touch_get_point(server->seat, touch_id);
 		if (point == nullptr) {
 			return;
@@ -494,7 +517,7 @@ void insert_text(ZenithServer* server, const flutter::MethodCall<>& call,
 		return;
 	}
 
-	server->callable_queue.enqueue([server, view_id, text = std::move(text)] {
+	enqueue_client_input(server, [server, view_id, text = std::move(text)] {
 		auto view_it = server->surfaces.find(view_id);
 		if (view_it == server->surfaces.end()) {
 			return;
@@ -568,7 +591,7 @@ void emulate_keycode(ZenithServer* server, const flutter::MethodCall<>& call,
 		return;
 	}
 
-	server->callable_queue.enqueue([server, keycode] {
+	enqueue_client_input(server, [server, keycode] {
 		wlr_keyboard* keyboard = wlr_seat_get_keyboard(server->seat);
 		if (keyboard == nullptr) {
 			return;

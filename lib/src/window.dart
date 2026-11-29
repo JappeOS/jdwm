@@ -211,7 +211,7 @@ class _WindowState extends State<Window> {
       return;
     }
     _currentPointerButtons = event.buttons;
-    if (widget.entry.fullscreen) {
+    if (widget.entry.fullscreen || !(WindowManager.of(context)?.windowsVisible ?? true)) {
       if (_backendInteractiveMoveActive ||
           _backendInteractiveResizeActiveEdge != null) {
         WindowManager.of(context)?.endClientCursor();

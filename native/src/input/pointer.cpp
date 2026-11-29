@@ -231,7 +231,7 @@ void server_cursor_motion(wl_listener* listener, void* data) {
 	pointer->reveal_from_input_activity();
 	pointer->trace("relative-input", event->delta_x, event->delta_y, event->unaccel_dx, event->unaccel_dy);
 
-	if (server->relative_pointer_manager != nullptr) {
+	if (server->client_input.enabled() && server->relative_pointer_manager != nullptr) {
 		wlr_relative_pointer_manager_v1_send_relative_motion(
 			server->relative_pointer_manager,
 			server->seat,
@@ -360,7 +360,8 @@ void server_cursor_axis(wl_listener* listener, void* data) {
 	schedule_cursor_frame(server);
 
 	/* Notify the client with pointer focus of the axis event. */
-	wlr_seat_pointer_notify_axis(server->seat,
+	if (server->client_input.enabled())
+		wlr_seat_pointer_notify_axis(server->seat,
 	                             event->time_msec, event->orientation, event->delta,
 	                             event->delta_discrete, event->source, event->relative_direction);
 
@@ -391,5 +392,6 @@ void server_cursor_frame(wl_listener* listener, void* data) {
 	/* Notify the client with pointer focus of the frame event. */
 	ZenithPointer* pointer = wl_container_of(listener, pointer, cursor_frame);
 	pointer->trace("hardware-frame");
-	wlr_seat_pointer_notify_frame(pointer->server->seat);
+	if (pointer->server->client_input.enabled())
+		wlr_seat_pointer_notify_frame(pointer->server->seat);
 }
