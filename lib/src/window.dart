@@ -705,6 +705,7 @@ class _WindowState extends State<Window> {
     required Widget child,
   }) {
     if (widget.entry.fullscreen) return ClipRect(child: child);
+
     // SSD windows always use the same container type, avoiding gesture breaks
     // when toggling docked/maximized states.
     final theme = Theme.of(context);
@@ -713,7 +714,7 @@ class _WindowState extends State<Window> {
       hasBorder: hasBorder,
       borderRadius: hasBorder ? theme.borderRadiusLg : BorderRadius.zero,
       surfaceBlur: 0,
-      surfaceOpacity: theme.surfaceOpacity,
+      surfaceOpacity: 0,
       boxShadow: hasBorder && isFocused
           ? [
               BoxShadow(
@@ -727,20 +728,26 @@ class _WindowState extends State<Window> {
       clipBehavior: Clip.antiAlias,
       child: child,
     );
+
     final radius = subtractByBorder(
       hasBorder ? theme.borderRadiusLg : BorderRadius.zero,
       theme.scaling,
     );
+
     // Keep this wrapper stable across decoration, focus and opacity changes.
     Widget backdrop(Widget child, Rect opaque) => WindowBackdrop(
-          sigma: theme.surfaceBlur ?? 0,
-          radius: radius,
-          contentKey: widget.entry.repaintBoundaryKey,
-          opaqueRect: opaque,
-          child: child,
-        );
+      sigma: theme.surfaceBlur ?? 0,
+      radius: radius,
+      contentKey: widget.entry.repaintBoundaryKey,
+      opaqueRect: opaque,
+      child: child,
+    );
+
     final viewId = _backendViewId;
-    if (viewId == null) return backdrop(container, Rect.zero);
+    if (viewId == null) {
+      return backdrop(container, Rect.zero);
+    }
+
     return Consumer(
       child: container,
       builder: (context, ref, child) {
