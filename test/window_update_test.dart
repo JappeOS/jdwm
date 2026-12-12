@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'package:jdwm/src/window_entry.dart';
-import 'package:jdwm/src/window_hierarchy.dart';
+import 'package:jdwm/src/window_registry.dart';
 import 'package:jdwm/src/window_manager.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/ui/common/xdg_toplevel_surface.dart';
@@ -262,7 +262,7 @@ void main() {
     final first = entry(), second = entry();
     var builds = 0;
     first.toolbar = Builder(builder: (context) {
-      context.watch<WindowHierarchyState>();
+      context.watch<WindowRegistry>();
       builds++;
       return const SizedBox(height: 20);
     });
@@ -271,7 +271,7 @@ void main() {
     manager.pushWindow(second);
     await tester.pump();
     final hierarchy =
-        tester.state<WindowHierarchyState>(find.byType(WindowHierarchy));
+        first.repaintBoundaryKey.currentContext!.read<WindowRegistry>();
     final order = hierarchy.entriesByFocus;
     final initialBuilds = builds;
     for (var i = 0; i < 10; i++) {
@@ -288,7 +288,7 @@ void main() {
     expect(hierarchy.focusedEntry, first);
     expect(hierarchy.entriesByFocus, [second, first]);
     expect(builds, greaterThan(initialBuilds));
-    manager.popWindow(first);
+    await manager.requestClose(first.id);
     manager.endClientCursor();
     await tester.pump();
     expect(hierarchy.focusedEntry, second);

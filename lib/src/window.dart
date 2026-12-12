@@ -15,9 +15,10 @@ import 'package:jdwm/src/util/rect_overflow_box.dart';
 import 'package:jdwm/src/ui/common/window_backdrop.dart';
 import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 
+import 'ui/common/window_command_error.dart';
 import 'window_manager.dart';
 import 'window_entry.dart';
-import 'window_hierarchy.dart';
+import 'window_registry.dart';
 import 'window_resize_gesture_detector.dart';
 
 class TitlebarDragCallbacks extends InheritedWidget {
@@ -474,23 +475,6 @@ class _WindowState extends State<Window> {
         .requestInteractiveResize(edge);
   }
 
-  void _requestBackendMaximize(BuildContext context, bool value) {
-    final viewId = _backendViewId;
-    if (viewId == null) {
-      return;
-    }
-    final container = _backendContainer(context);
-    if (container == null) {
-      return;
-    }
-    if (value) {
-      WindowManager.of(context)?.prepareBackendMaximizeForWindow(widget.entry);
-    }
-    container
-        .read(xdgToplevelStatesProvider(viewId).notifier)
-        .requestMaximize(value);
-  }
-
   Widget _buildBackendViewportContent(WindowEntry entry) {
     final viewId = _backendViewId;
     if (viewId == null) {
@@ -524,7 +508,7 @@ class _WindowState extends State<Window> {
       builder: (context, child) {
         final entry = provider_pkg.Provider.of<WindowEntry>(context);
         final hierarchy =
-            provider_pkg.Provider.of<WindowHierarchyState>(context);
+            provider_pkg.Provider.of<WindowRegistry>(context);
 
         if (entry.minimized) return const SizedBox.shrink();
 
@@ -549,11 +533,7 @@ class _WindowState extends State<Window> {
         final windowContentChild = Listener(
           onPointerDown: (_) {
             final manager = WindowManager.of(context);
-            if (manager != null) {
-              manager.requestFocus(entry);
-            } else {
-              hierarchy.requestWindowFocus(entry);
-            }
+            manager?.requestFocus(entry);
             setState(() {});
           },
           child: _buildContainer(
@@ -606,11 +586,7 @@ class _WindowState extends State<Window> {
             listeners: _resizeListeners,
             dragWithCursor: _onResizePanWithCursor,
             onPanStart: (_) {
-              if (manager != null) {
-                manager.requestFocus(entry);
-              } else {
-                hierarchy.requestWindowFocus(entry);
-              }
+              manager?.requestFocus(entry);
             },
             onPanEnd: (details) {
               if (isBackendWindow) {
@@ -765,12 +741,7 @@ class _WindowState extends State<Window> {
   void _onTitlebarDragStart(DragDownDetails details) {
     _dragRawLeft = _dragRawTop = null;
     final manager = WindowManager.of(context);
-    if (manager != null) {
-      manager.requestFocus(widget.entry);
-    } else {
-      provider_pkg.Provider.of<WindowHierarchyState>(context, listen: false)
-          .requestWindowFocus(widget.entry);
-    }
+    manager?.requestFocus(widget.entry);
     if (_backendViewId != null) {
       // Headerbar drags should move backend windows immediately, independent
       // of backend-initiated interactive-move request signals.
@@ -789,8 +760,9 @@ class _WindowState extends State<Window> {
   void _applyWindowDrag(Offset delta, Offset globalPosition) {
     final entry = widget.entry;
     final manager = WindowManager.of(context);
+    final leavingMaximized = entry.maximized && _dragRawLeft == null;
     final docked = entry.fullscreen ||
-        entry.maximized ||
+        leavingMaximized ||
         entry.windowDock != WindowDock.normal;
     final restoreRect = entry.restoreRectAfterMaximize;
     final dockRestoreRect = entry.restoreRectAfterDock;
@@ -842,9 +814,14 @@ class _WindowState extends State<Window> {
     }
 
     if (entry.maximized) {
-      _requestBackendMaximize(context, false);
+      // A client may acknowledge the restore after several drag updates.
+      entry.restoreRectAfterMaximize = base;
+      entry.restoreMonitorIdAfterMaximize = entry.monitorId;
+      if (leavingMaximized && manager != null) {
+        reportWindowCommand('unmaximize', entry.id, manager.requestMaximized(entry.id, false));
+      }
     }
-    entry.maximized = false;
+
     if (entry.windowDock != WindowDock.normal) {
       entry.restoreRectAfterDock = null;
       entry.restoreMonitorIdAfterDock = null;
@@ -913,8 +890,7 @@ class _WindowState extends State<Window> {
       return;
     }
     if (localPosition.dy <= _dockThickness / 2) {
-      _requestBackendMaximize(context, true);
-      entry.maximized = true;
+      reportWindowCommand('maximize', entry.id, manager.requestMaximized(entry.id, true));
       return;
     }
     if (localPosition.dx <= _dockThickness) {

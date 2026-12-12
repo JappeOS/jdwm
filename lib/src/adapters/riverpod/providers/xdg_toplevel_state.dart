@@ -64,22 +64,6 @@ class XdgToplevelStates extends _$XdgToplevelStates {
     );
   }
 
-  void requestMinimize() => _requestVisible(false);
-
-  void requestRestore() => _requestVisible(true);
-
-  void _requestVisible(bool value) {
-    if (value != state.visible) {
-      ref
-          .read(platformApiProvider.notifier)
-          .changeWindowVisibility(viewId, value);
-    }
-  }
-
-  void requestMaximize(bool value) {
-    ref.read(platformApiProvider.notifier).maximizeWindow(viewId, value);
-  }
-
   void setWindowState(
       {required bool visible, required bool maximized, bool? fullscreen}) {
     var snapshot = _toSnapshot(state);

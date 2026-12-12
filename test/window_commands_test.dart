@@ -1,0 +1,160 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jdwm/src/window_entry.dart';
+import 'package:jdwm/src/window_registry.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
+
+import 'window_activation_test.dart' show mountManager, sendEvent;
+
+WindowEntry makeEntry([int? viewId]) => WindowEntry(
+      icon: const AssetImage('unused'),
+      content: const SizedBox(),
+      backendViewId: viewId,
+    );
+
+void main() {
+  test('membership and order are available before mounting the hierarchy', () {
+    final registry = WindowRegistry();
+    final local = makeEntry();
+    final client = makeEntry(1);
+    var changes = 0;
+    registry.addListener(() => changes++);
+    registry.register(local);
+    registry.register(client);
+    registry.register(local);
+    expect(registry.register(makeEntry(1)), same(client));
+    expect(changes, 2);
+    registry.raise(local);
+    registry.raise(local);
+    expect(registry.windows, [local, client]);
+    expect(registry.entriesByFocus, [client, local]);
+    registry.remove(client);
+    registry.remove(client);
+    expect(registry.clients, isEmpty);
+    expect(changes, 4);
+    registry.dispose();
+  });
+
+  testWidgets('local commands work without native requests', (tester) async {
+    final calls = <MethodCall>[];
+    final key = await mountManager(tester, calls);
+    final manager = key.currentState!;
+    final entry = makeEntry();
+    manager.pushWindow(entry);
+    final rect = entry.windowRect;
+    await manager.requestMaximized(entry.id, true);
+    expect(entry.maximized, isTrue);
+    await manager.requestMaximized(entry.id, false);
+    expect(entry.windowRect, rect);
+    await manager.requestMinimize(entry.id);
+    expect(entry.minimized, isTrue);
+    await manager.requestActivate(entry.id);
+    expect(entry.minimized, isFalse);
+    await manager.requestClose(entry.id);
+    await manager.requestClose(entry.id);
+    expect(manager.getAllWindows(), isEmpty);
+    expect(calls.where((call) => call.method == 'close_window'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('backend maximize and drag restore follow native state',
+      (tester) async {
+    final calls = <MethodCall>[];
+    final manager = (await mountManager(tester, calls)).currentState!;
+    await sendEvent(tester, 'commit_toplevel_surface', 1, 'xdg',
+        {'has_decoration': true, 'decoration': 2});
+    await sendEvent(tester, 'map_toplevel_surface', 1, 'xdg');
+    final entry = manager.getAllWindows().single;
+    entry.windowRect = const Rect.fromLTWH(150, 100, 240, 180);
+    await manager.requestMaximized(entry.id, true);
+    expect(entry.maximized, isFalse);
+    await sendEvent(tester, 'set_toplevel_state', 1, 'xdg',
+        {'visible': true, 'maximized': true});
+    expect(entry.maximized, isTrue);
+    final finder = find.byType(shadcn.HeaderBar);
+    final header = tester.widget<shadcn.HeaderBar>(finder);
+    final context = tester.element(finder);
+    header.onDragStart!(
+        context, DragDownDetails(globalPosition: const Offset(250, 40)));
+    for (final x in [255.0, 260.0]) {
+      header.onDrag!(
+          context,
+          DragUpdateDetails(
+              globalPosition: Offset(x, 45), delta: const Offset(5, 0)));
+    }
+
+    await tester.pump();
+    expect(
+        calls
+            .where((c) => c.method == 'maximize_window')
+            .map((c) => c.arguments['value']),
+        [true, false]);
+    final dragged = entry.windowRect;
+    await sendEvent(tester, 'set_toplevel_state', 1, 'xdg',
+        {'visible': true, 'maximized': false});
+    expect(entry.windowRect, dragged);
+    expect(entry.windowRect.size, const Size(240, 180));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final protocol in ['xdg', 'xwayland']) {
+    testWidgets('$protocol close waits for unmap and tolerates late replies',
+        (tester) async {
+      final calls = <MethodCall>[];
+      final manager = (await mountManager(tester, calls)).currentState!;
+      Future<void> map() async {
+        await sendEvent(tester, 'commit_toplevel_surface', 1, protocol,
+            {'has_decoration': true, 'decoration': 2});
+        await sendEvent(tester, 'map_toplevel_surface', 1, protocol);
+      }
+
+      await map();
+      final entry = manager.getAllWindows().single;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const channel = MethodChannel('platform');
+      var reply = Completer<void>();
+      var closes = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'close_window') {
+          expect(call.arguments, {'view_id': 1});
+          closes++;
+          await reply.future;
+        }
+        return null;
+      });
+
+      final header = find.byType(shadcn.HeaderBar);
+      tester.widget<shadcn.HeaderBar>(header).onClose!(tester.element(header));
+      final first = manager.requestClose(entry.id);
+      expect(manager.requestClose(entry.id), same(first));
+      reply.complete();
+      await first;
+      expect(closes, 1);
+      expect(manager.getAllWindows().single, same(entry));
+
+      reply = Completer<void>();
+      final failed = expectLater(
+          manager.requestClose(entry.id), throwsA(isA<PlatformException>()));
+      reply.completeError(PlatformException(code: 'failed'));
+      await failed;
+
+      reply = Completer<void>();
+      final late = manager.requestClose(entry.id);
+      await sendEvent(tester, 'unmap_toplevel_surface', 1, protocol);
+      await sendEvent(tester, 'unmap_toplevel_surface', 1, protocol);
+      await map();
+      final replacement = manager.getAllWindows().single;
+      expect(replacement.id, isNot(entry.id));
+      reply.complete();
+      await late;
+      await manager.requestClose(entry.id);
+      expect(manager.getAllWindows().single, same(replacement));
+      expect(closes, 3);
+      await tester.pumpWidget(const SizedBox());
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+  }
+}

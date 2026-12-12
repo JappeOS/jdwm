@@ -107,7 +107,7 @@ void main() {
           listen: false);
       final original = window.windowRect;
       calls.clear();
-      container.read(xdgToplevelStatesProvider(1).notifier).requestMinimize();
+      await manager.requestMinimize(window.id);
       await tester.pump();
       expect(
           calls.where((call) => call.method == 'change_window_visibility')
