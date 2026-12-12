@@ -18,7 +18,6 @@ import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 import 'ui/common/window_command_error.dart';
 import 'window_manager.dart';
 import 'window_entry.dart';
-import 'window_registry.dart';
 import 'window_resize_gesture_detector.dart';
 
 class TitlebarDragCallbacks extends InheritedWidget {
@@ -212,7 +211,8 @@ class _WindowState extends State<Window> {
       return;
     }
     _currentPointerButtons = event.buttons;
-    if (widget.entry.fullscreen || !(WindowManager.of(context)?.windowsVisible ?? true)) {
+    if (widget.entry.fullscreen ||
+        !(WindowManager.of(context)?.windowsVisible ?? true)) {
       if (_backendInteractiveMoveActive ||
           _backendInteractiveResizeActiveEdge != null) {
         WindowManager.of(context)?.endClientCursor();
@@ -507,8 +507,6 @@ class _WindowState extends State<Window> {
       value: widget.entry,
       builder: (context, child) {
         final entry = provider_pkg.Provider.of<WindowEntry>(context);
-        final hierarchy =
-            provider_pkg.Provider.of<WindowRegistry>(context);
 
         if (entry.minimized) return const SizedBox.shrink();
 
@@ -530,15 +528,19 @@ class _WindowState extends State<Window> {
                 ? _measuredToolbarHeight
                 : 0.0;
 
-        final windowContentChild = Listener(
+        final body = Listener(
           onPointerDown: (_) {
             final manager = WindowManager.of(context);
             manager?.requestFocus(entry);
             setState(() {});
           },
-          child: _buildContainer(
-            hasBorder: !docked,
-            isFocused: hierarchy.focusedEntry == entry,
+          child: ListenableBuilder(
+            listenable: manager?.activeWindowId ?? entry,
+            builder: (_, child) => _buildContainer(
+              hasBorder: !docked,
+              isFocused: manager?.activeWindowId.value == entry.id,
+              child: child!,
+            ),
             child: Column(
               children: [
                 Visibility(
@@ -575,6 +577,12 @@ class _WindowState extends State<Window> {
             ),
           ),
         );
+        final windowContentChild = isBackendWindow
+            ? body
+            : Focus(
+                focusNode: manager?.localFocusNode(entry.id),
+                child: body,
+              );
         if (isBackendDecorated && entry.usesToolbar) {
           _scheduleToolbarMeasure();
         }
@@ -615,26 +623,19 @@ class _WindowState extends State<Window> {
           ),
         );
 
-        final contentPositioned =
-            (isBackendWindow && !isDecorated && !entry.fullscreen)
-                ? Positioned(
-                    left: alignedWindowRect.left,
-                    top: alignedWindowRect.top,
-                    child: windowContentChild,
-                  )
-                : isBackendDecorated
-                    ? Positioned(
-                        left: alignedWindowRect.left,
-                        top: alignedWindowRect.top,
-                        child: SizedBox(
-                          width: alignedWindowRect.width,
-                          child: windowContentChild,
-                        ),
-                      )
-                    : Positioned.fromRect(
-                        rect: alignedWindowRect,
-                        child: windowContentChild,
-                      );
+        final contentPositioned = isBackendDecorated
+            ? Positioned(
+                left: alignedWindowRect.left,
+                top: alignedWindowRect.top,
+                child: SizedBox(
+                  width: alignedWindowRect.width,
+                  child: windowContentChild,
+                ),
+              )
+            : Positioned.fromRect(
+                rect: alignedWindowRect,
+                child: windowContentChild,
+              );
         final handleBaseRect = isBackendDecorated
             ? Rect.fromLTWH(
                 alignedWindowRect.left,
@@ -712,12 +713,12 @@ class _WindowState extends State<Window> {
 
     // Keep this wrapper stable across decoration, focus and opacity changes.
     Widget backdrop(Widget child, Rect opaque) => WindowBackdrop(
-      sigma: theme.surfaceBlur ?? 0,
-      radius: radius,
-      contentKey: widget.entry.repaintBoundaryKey,
-      opaqueRect: opaque,
-      child: child,
-    );
+          sigma: theme.surfaceBlur ?? 0,
+          radius: radius,
+          contentKey: widget.entry.repaintBoundaryKey,
+          opaqueRect: opaque,
+          child: child,
+        );
 
     final viewId = _backendViewId;
     if (viewId == null) {
@@ -818,7 +819,8 @@ class _WindowState extends State<Window> {
       entry.restoreRectAfterMaximize = base;
       entry.restoreMonitorIdAfterMaximize = entry.monitorId;
       if (leavingMaximized && manager != null) {
-        reportWindowCommand('unmaximize', entry.id, manager.requestMaximized(entry.id, false));
+        reportWindowCommand(
+            'unmaximize', entry.id, manager.requestMaximized(entry.id, false));
       }
     }
 
@@ -890,7 +892,8 @@ class _WindowState extends State<Window> {
       return;
     }
     if (localPosition.dy <= _dockThickness / 2) {
-      reportWindowCommand('maximize', entry.id, manager.requestMaximized(entry.id, true));
+      reportWindowCommand(
+          'maximize', entry.id, manager.requestMaximized(entry.id, true));
       return;
     }
     if (localPosition.dx <= _dockThickness) {

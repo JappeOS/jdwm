@@ -6,6 +6,17 @@ import '../../adapters/riverpod/providers/managed_surface_rect.dart';
 import '../../util/rect_overflow_box.dart';
 import 'surface.dart';
 
+class PreviewVisibility extends InheritedWidget {
+  final bool visible;
+
+  const PreviewVisibility(
+      {super.key, required this.visible, required super.child});
+
+  @override
+  bool updateShouldNotify(PreviewVisibility oldWidget) =>
+      oldWidget.visible != visible;
+}
+
 /// A live, input-transparent preview of a mapped client's window content.
 ///
 /// Use the inventory entry's [viewId] inside the window manager's backend
@@ -31,17 +42,41 @@ class WindowPreview extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (context
+            .dependOnInheritedWidgetOfExactType<PreviewVisibility>()
+            ?.visible ==
+        false) {
+      return SizedBox(width: width, height: height);
+    }
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: ref.watch(platformApiProvider).previewsVisible,
+      builder: (_, visible, __) => visible
+          ? _PreviewContent(preview: this)
+          : SizedBox(width: width, height: height),
+    );
+  }
+}
+
+class _PreviewContent extends ConsumerWidget {
+  final WindowPreview preview;
+
+  const _PreviewContent({required this.preview});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final viewId = preview.viewId;
     final mapped = ref.watch(
       mappedWindowListProvider.select((windows) => windows.contains(viewId)),
     );
 
     Widget? content;
-    
+
     if (mapped) {
       final viewport = ref.watch(managedSurfaceRectProvider(viewId));
       if (viewport.isFinite && !viewport.isEmpty) {
         content = FittedBox(
-          fit: fit,
+          fit: preview.fit,
           clipBehavior: Clip.hardEdge,
           child: ClipRect(
             child: RectOverflowBox(
@@ -52,9 +87,10 @@ class WindowPreview extends ConsumerWidget {
         );
       }
     }
-    
+
     return IgnorePointer(
-      child: SizedBox(width: width, height: height, child: content),
+      child: SizedBox(
+          width: preview.width, height: preview.height, child: content),
     );
   }
 }

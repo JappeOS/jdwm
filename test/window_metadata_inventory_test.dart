@@ -79,6 +79,7 @@ void main() {
       expect(container.read(windowMetadataProvider), isEmpty);
       expect(manager.getManagedWindowsByFocus(), isEmpty);
       await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
       tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('platform'), null);
     });

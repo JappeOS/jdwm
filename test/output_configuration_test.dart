@@ -83,6 +83,7 @@ void main() {
     await monitors([left]);
     expect(find.byKey(const ValueKey('monitor:left')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
     window.dispose();
     tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('platform'), null);

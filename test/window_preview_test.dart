@@ -124,5 +124,7 @@ void main() {
             .where((c) => c.method == 'unregister_view_texture')
             .map((c) => c.arguments),
         [1]);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
   });
 }

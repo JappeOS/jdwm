@@ -22,7 +22,7 @@ final class XdgToplevelSurfaceWidgetProvider extends $FunctionalProvider<
       : super(
           retry: null,
           name: r'xdgToplevelSurfaceWidgetProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -73,7 +73,7 @@ final class XdgToplevelSurfaceWidgetProvider extends $FunctionalProvider<
 }
 
 String _$xdgToplevelSurfaceWidgetHash() =>
-    r'c452693991e5b07ff5cd49e46a5c8cfab56a0da5';
+    r'c86a8eabed2792f4f9d5eadfbd1f57927cc8d590';
 
 final class XdgToplevelSurfaceWidgetFamily extends $Family
     with $FunctionalFamilyOverride<XdgToplevelSurface, int> {
@@ -83,7 +83,7 @@ final class XdgToplevelSurfaceWidgetFamily extends $Family
           name: r'xdgToplevelSurfaceWidgetProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   XdgToplevelSurfaceWidgetProvider call(
@@ -106,7 +106,7 @@ final class XdgToplevelStatesProvider
       : super(
           retry: null,
           name: r'xdgToplevelStatesProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -144,7 +144,7 @@ final class XdgToplevelStatesProvider
   }
 }
 
-String _$xdgToplevelStatesHash() => r'81290f55d1bd03bb0dc1f6499a9cbe3e4fdadd1f';
+String _$xdgToplevelStatesHash() => r'8ca6f678b23309e48baf330aeee39659d2f02325';
 
 final class XdgToplevelStatesFamily extends $Family
     with
@@ -156,7 +156,7 @@ final class XdgToplevelStatesFamily extends $Family
           name: r'xdgToplevelStatesProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   XdgToplevelStatesProvider call(

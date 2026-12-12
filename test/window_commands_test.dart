@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jdwm/src/window_entry.dart';
+import 'package:jdwm/src/window_manager.dart';
 import 'package:jdwm/src/window_registry.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 
@@ -58,6 +59,7 @@ void main() {
     expect(manager.getAllWindows(), isEmpty);
     expect(calls.where((call) => call.method == 'close_window'), isEmpty);
     await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
   });
 
   testWidgets('backend maximize and drag restore follow native state',
@@ -98,6 +100,7 @@ void main() {
     expect(entry.windowRect, dragged);
     expect(entry.windowRect.size, const Size(240, 180));
     await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
   });
 
   for (final protocol in ['xdg', 'xwayland']) {
@@ -154,6 +157,7 @@ void main() {
       expect(manager.getAllWindows().single, same(replacement));
       expect(closes, 3);
       await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
       messenger.setMockMethodCallHandler(channel, null);
     });
   }

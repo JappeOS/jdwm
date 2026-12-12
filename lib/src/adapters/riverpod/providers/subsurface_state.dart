@@ -1,3 +1,4 @@
+import 'package:jdwm/src/backend/platform_api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -13,7 +14,7 @@ final subsurfaceControllerProvider = Provider<SubsurfaceController>(
   (ref) => const SubsurfaceController(),
 );
 
-@Riverpod(keepAlive: true)
+@riverpod
 Subsurface subsurfaceWidget(Ref ref, int viewId) {
   return Subsurface(
     key: ref.watch(subsurfaceStatesProvider(viewId).select((state) => state.widgetKey)),
@@ -31,10 +32,11 @@ abstract class SubsurfaceState with _$SubsurfaceState {
   }) = _SubsurfaceState;
 }
 
-@Riverpod(keepAlive: true)
+@riverpod
 class SubsurfaceStates extends _$SubsurfaceStates {
   @override
   SubsurfaceState build(int viewId) {
+    retainSurfaceState(ref, viewId);
     return _fromSnapshot(
       ref.read(subsurfaceControllerProvider).initial(widgetKey: GlobalKey()),
     );

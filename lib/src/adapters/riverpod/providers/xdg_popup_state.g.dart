@@ -19,7 +19,7 @@ final class PopupWidgetProvider extends $FunctionalProvider<Popup, Popup, Popup>
       : super(
           retry: null,
           name: r'popupWidgetProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -67,7 +67,7 @@ final class PopupWidgetProvider extends $FunctionalProvider<Popup, Popup, Popup>
   }
 }
 
-String _$popupWidgetHash() => r'e8707948656bd1c97f5eee7bc0a558f9c5f67e3f';
+String _$popupWidgetHash() => r'974597f256a52508f02e0d53373fcdb1dea9faba';
 
 final class PopupWidgetFamily extends $Family
     with $FunctionalFamilyOverride<Popup, int> {
@@ -77,7 +77,7 @@ final class PopupWidgetFamily extends $Family
           name: r'popupWidgetProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   PopupWidgetProvider call(
@@ -99,7 +99,7 @@ final class XdgPopupStatesProvider
       : super(
           retry: null,
           name: r'xdgPopupStatesProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -137,7 +137,7 @@ final class XdgPopupStatesProvider
   }
 }
 
-String _$xdgPopupStatesHash() => r'90943e3eabb5904590d472efa5ef6e3c6a7e5215';
+String _$xdgPopupStatesHash() => r'b690f45d49da26c1b362c6e473828838435537cb';
 
 final class XdgPopupStatesFamily extends $Family
     with
@@ -149,7 +149,7 @@ final class XdgPopupStatesFamily extends $Family
           name: r'xdgPopupStatesProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   XdgPopupStatesProvider call(

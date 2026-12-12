@@ -90,6 +90,7 @@ void main() {
       expect(window.usesToolbar, isTrue);
       expect(window.windowRect, original);
       await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
       tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('platform'), null);
     });
@@ -208,6 +209,8 @@ void main() {
     overlayFocus.requestFocus();
     await tester.pump();
     expect(node.hasFocus, isFalse);
+    expect(manager.activeWindowId.value, isNull);
+    expect(manager.getManagedWindowsByFocus().single.focused, isFalse);
     manager.requestFocus(window);
     await tester.pump();
     expect(node.hasFocus, isTrue);
@@ -224,6 +227,7 @@ void main() {
     await nativeEvent('unmap_toplevel_surface', 2);
     expect(node.hasFocus, isTrue);
     await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
     overlayFocus.dispose();
     tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('platform'), null);

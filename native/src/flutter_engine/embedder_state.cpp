@@ -582,9 +582,9 @@ void EmbedderState::register_external_texture(int64_t id) {
 	});
 }
 
-void EmbedderState::notify_texture_destroyed(int64_t id) {
-	callable_queue.enqueue([this, id] {
-		platform_method_channel->InvokeMethod("texture_destroyed", std::make_unique<EncodableValue>(id));
+void EmbedderState::notify_surface_destroyed(int64_t id, bool textured) {
+	callable_queue.enqueue([this, id, textured] {
+		platform_method_channel->InvokeMethod(textured ? "texture_destroyed" : "surface_destroyed", std::make_unique<EncodableValue>(id));
 	});
 }
 

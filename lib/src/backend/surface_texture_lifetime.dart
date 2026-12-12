@@ -1,11 +1,22 @@
+import 'dart:collection';
+
 /// A Wayland surface can disappear while Flutter is still painting its last
 /// frame. Release its texture after both native destruction and final detach.
 class SurfaceTextureLifetime {
-  SurfaceTextureLifetime(this._unregister);
-
   final void Function(int) _unregister;
   final Map<int, int> _users = {};
-  final Set<int> _destroyed = {};
+  final _pending = <int, void Function()>{};
+
+  // Native IDs increase monotonically. Adjacent retired IDs share one range,
+  // so an engine that opens and closes many clients can forget each object.
+  final _retired = SplayTreeMap<int, int>();
+
+  SurfaceTextureLifetime(this._unregister);
+
+  bool isRetired(int id) {
+    final start = _retired.lastKeyBefore(id + 1);
+    return start != null && id <= _retired[start]!;
+  }
 
   void attach(int id) => _users.update(id, (n) => n + 1, ifAbsent: () => 1);
 
@@ -16,14 +27,28 @@ class SurfaceTextureLifetime {
       return;
     }
     _users.remove(id);
-    if (_destroyed.remove(id)) _unregister(id);
+    _pending.remove(id)?.call();
   }
 
-  void destroy(int id) {
+  void destroy(int id) => retire(id, textured: true, onReleased: () {});
+
+  void retire(int id,
+      {required bool textured, required void Function() onReleased}) {
+    if (isRetired(id)) return;
+    final previous = _retired.lastKeyBefore(id);
+    final start =
+        previous != null && _retired[previous] == id - 1 ? previous : id;
+    _retired[start] = _retired.remove(id + 1) ?? id;
+
+    void release() {
+      if (textured) _unregister(id);
+      onReleased();
+    }
+
     if (_users.containsKey(id)) {
-      _destroyed.add(id);
+      _pending[id] = release;
     } else {
-      _unregister(id);
+      release();
     }
   }
 }

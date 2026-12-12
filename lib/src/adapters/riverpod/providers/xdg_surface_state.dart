@@ -1,3 +1,4 @@
+import 'package:jdwm/src/backend/platform_api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -24,10 +25,11 @@ abstract class XdgSurfaceState with _$XdgSurfaceState {
   }) = _XdgSurfaceState;
 }
 
-@Riverpod(keepAlive: true)
+@riverpod
 class XdgSurfaceStates extends _$XdgSurfaceStates {
   @override
   XdgSurfaceState build(int viewId) {
+    retainSurfaceState(ref, viewId);
     return _fromSnapshot(
       ref.read(xdgSurfaceControllerProvider).initial(
             role: XdgSurfaceRole.none,

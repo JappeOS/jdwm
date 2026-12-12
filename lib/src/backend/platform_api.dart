@@ -10,14 +10,25 @@ import 'package:jdwm/src/adapters/riverpod/providers/xdg_popup_state.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/xdg_surface_state.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/core/models/resize.dart';
-import 'package:jdwm/src/core/models/surface_role.dart';
-import 'package:jdwm/src/core/models/toplevel_decoration.dart';
 import 'package:jdwm/src/core/models/xdg_surface_role.dart';
 
 import '../window_metadata.dart';
 import 'surface_texture_lifetime.dart';
+import 'surface_events.dart';
+import '../ui/common/popup_stack.dart';
 
 part 'platform_api.g.dart';
+
+/// Preserve wire state across temporary unmaps. Final invalidation releases
+/// the keep-alive link, and any remaining widget can finish detaching.
+void retainSurfaceState(Ref ref, int viewId) {
+  if (!ref
+      .read(platformApiProvider.notifier)
+      .surfaceTextures
+      .isRetired(viewId)) {
+    ref.keepAlive();
+  }
+}
 
 @Riverpod(keepAlive: true)
 class MappedWindowList extends _$MappedWindowList {
@@ -84,7 +95,8 @@ class BackendMonitorList extends _$BackendMonitorList {
 
   @override
   bool updateShouldNotify(
-      IList<BackendMonitor> previous, IList<BackendMonitor> next) => true;
+          IList<BackendMonitor> previous, IList<BackendMonitor> next) =>
+      true;
 
   @override
   IList<BackendMonitor> build() {
@@ -119,37 +131,56 @@ class PlatformApi extends _$PlatformApi {
   }
 
   @override
-  PlatformApiState build() => PlatformApiState();
+  PlatformApiState build() {
+    final session = PlatformApiState();
+    ref.onDispose(session.dispose);
+    return session;
+  }
 
   void init() {
+    if (identical(PlatformApiState._owner, state)) return;
+    if (PlatformApiState._owner != null) {
+      throw StateError('The platform channel already has a session.');
+    }
+    PlatformApiState._owner = state;
     state.platform.setMethodCallHandler((call) async {
       switch (call.method) {
         case "texture_destroyed":
-          surfaceTextures.destroy(call.arguments as int);
+        case "surface_destroyed":
+          final id = call.arguments;
+          if (id is! int) {
+            throw PlatformException(
+                code: 'invalid_event',
+                message: 'Invalid ${call.method} surface ID');
+          }
+          _destroySurface(id, textured: call.method == 'texture_destroyed');
           break;
         case "commit_surface":
-          _commitSurface(call.arguments);
+          _commitSurface(SurfaceCommitEvent.decode(
+              EventFields(call.method, call.arguments)));
           break;
         case "commit_toplevel_surface":
-          _onGenericToplevelEvent(call.method, call.arguments);
-          break;
-        case "map_xdg_surface":
-          _mapXdgSurface(call.arguments);
-          break;
         case "map_toplevel_surface":
-          _onGenericToplevelEvent(call.method, call.arguments);
-          break;
-        case "unmap_xdg_surface":
-          _unmapXdgSurface(call.arguments);
-          break;
         case "unmap_toplevel_surface":
-          _onGenericToplevelEvent(call.method, call.arguments);
+        case "map_xdg_surface":
+        case "unmap_xdg_surface":
+        case "set_title":
+        case "set_toplevel_title":
+        case "set_app_id":
+        case "set_toplevel_app_id":
+        case "set_window_state":
+        case "set_toplevel_state":
+          _applyWindowEvent(
+              WindowEvent.decode(EventFields(call.method, call.arguments)));
           break;
         case "map_subsurface":
-          _mapSubsurface(call.arguments);
-          break;
         case "unmap_subsurface":
-          _unmapSubsurface(call.arguments);
+          final id =
+              EventFields(call.method, call.arguments).field<int>('view_id');
+          if (surfaceTextures.isRetired(id)) break;
+          final mapped = call.method == 'map_subsurface';
+          ref.read(subsurfaceStatesProvider(id).notifier).map(mapped);
+          if (!mapped) ref.invalidate(subsurfaceWidgetProvider(id));
           break;
         case "send_text_input_event":
           _sendTextInputEvent(call.arguments);
@@ -159,24 +190,6 @@ class PlatformApi extends _$PlatformApi {
           break;
         case "interactive_resize":
           _interactiveResize(call.arguments);
-          break;
-        case "set_title":
-          _setTitle(call.arguments);
-          break;
-        case "set_toplevel_title":
-          _onGenericToplevelEvent(call.method, call.arguments);
-          break;
-        case "set_app_id":
-          _setAppId(call.arguments);
-          break;
-        case "set_toplevel_app_id":
-          _onGenericToplevelEvent(call.method, call.arguments);
-          break;
-        case "set_window_state":
-          _setWindowState(call.arguments);
-          break;
-        case "set_toplevel_state":
-          _onGenericToplevelEvent(call.method, call.arguments);
           break;
         case "set_window_metadata":
           final event = call.arguments;
@@ -216,9 +229,21 @@ class PlatformApi extends _$PlatformApi {
   /// Completes after the native seat has applied the gate and cleared grabs.
   Future<void> setClientInputEnabled(bool enabled) async {
     final revision = ++_clientInputRevision;
+    final owner = ref;
+    final session = state;
+    // A shell may host a preview in another overlay using this container.
+    // Notify after the current widget update, including on manager detach.
+    scheduleMicrotask(() {
+      if (owner.mounted && revision == _clientInputRevision) {
+        session.previewsVisible.value = false;
+      }
+    });
     _clientInputEnabled = false;
     await state.platform.invokeMethod('set_client_input_enabled', enabled);
-    if (revision == _clientInputRevision) _clientInputEnabled = enabled;
+    if (owner.mounted && revision == _clientInputRevision) {
+      _clientInputEnabled = enabled;
+      session.previewsVisible.value = enabled;
+    }
   }
 
   Future<void> pointerHoversView(int viewId, Offset position) {
@@ -395,295 +420,155 @@ class PlatformApi extends _$PlatformApi {
     return state.platform.invokeMethod("request_monitors_snapshot");
   }
 
-  void _commitSurface(dynamic event) {
-    int viewId = event["view_id"];
-    dynamic surface = event["surface"];
-    int role = surface["role"];
-    int textureId = surface["textureId"];
-    int x = surface["x"];
-    int y = surface["y"];
-    int width = surface["width"];
-    int height = surface["height"];
-    int scale = surface["scale"];
+  void _destroySurface(int id, {required bool textured}) {
+    if (surfaceTextures.isRetired(id)) return;
+    _unmapToplevelView(id);
+    if (ref.exists(subsurfaceStatesProvider(id))) {
+      ref.read(subsurfaceStatesProvider(id).notifier).map(false);
+    }
+    if (ref.read(popupStackChildrenProvider).contains(id)) {
+      ref.read(xdgPopupStatesProvider(id).notifier).unmap();
+    }
+    final owner = ref;
+    surfaceTextures.retire(id, textured: textured, onReleased: () {
+      scheduleMicrotask(() {
+        if (!owner.mounted) return;
+        _genericToplevelViewIds.remove(id);
+        _genericToplevelProtocols.remove(id);
+        ref.invalidate(surfaceWidgetProvider(id));
+        ref.invalidate(subsurfaceWidgetProvider(id));
+        ref.invalidate(popupWidgetProvider(id));
+        ref.invalidate(xdgToplevelSurfaceWidgetProvider(id));
+        ref.invalidate(surfaceStatesProvider(id));
+        ref.invalidate(subsurfaceStatesProvider(id));
+        ref.invalidate(xdgSurfaceStatesProvider(id));
+        ref.invalidate(xdgPopupStatesProvider(id));
+        ref.invalidate(xdgToplevelStatesProvider(id));
+      });
+    });
+  }
 
-    dynamic sourceBox = surface["source_box"];
-    Rect bufferSourceBox = Rect.fromLTWH(
-      (sourceBox["x"] as num).toDouble(),
-      (sourceBox["y"] as num).toDouble(),
-      (sourceBox["width"] as num).toDouble(),
-      (sourceBox["height"] as num).toDouble(),
-    );
-    Size bufferSize = Size(
-      (sourceBox["buffer_width"] as num).toDouble(),
-      (sourceBox["buffer_height"] as num).toDouble(),
-    );
-
-    dynamic inputRegion = surface["input_region"];
-    int left = inputRegion["x1"];
-    int top = inputRegion["y1"];
-    int right = inputRegion["x2"];
-    int bottom = inputRegion["y2"];
-    var inputRegionRect = Rect.fromLTRB(
-      left.toDouble(),
-      top.toDouble(),
-      right.toDouble(),
-      bottom.toDouble(),
-    );
-
-    List<dynamic> subsurfacesBelow = surface["subsurfaces_below"];
-    List<dynamic> subsurfacesAbove = surface["subsurfaces_above"];
-
-    List<int> subsurfaceIdsBelow = [];
-    List<int> subsurfaceIdsAbove = [];
-
-    for (dynamic subsurface in subsurfacesBelow) {
-      int id = subsurface["id"];
-      int x = subsurface["x"];
-      int y = subsurface["y"];
-
-      subsurfaceIdsBelow.add(id);
-
-      var position = Offset(x.toDouble(), y.toDouble());
+  void _commitSurface(SurfaceCommitEvent event) {
+    final id = event.id;
+    if (surfaceTextures.isRetired(id)) return;
+    for (final child in [...event.below, ...event.above]) {
       ref
-          .read(subsurfaceStatesProvider(id).notifier)
-          .commit(position: position);
+          .read(subsurfaceStatesProvider(child.id).notifier)
+          .commit(position: child.position);
     }
 
-    for (dynamic subsurface in subsurfacesAbove) {
-      int id = subsurface["id"];
-      int x = subsurface["x"];
-      int y = subsurface["y"];
-
-      subsurfaceIdsAbove.add(id);
-
-      var position = Offset(x.toDouble(), y.toDouble());
+    ref.read(surfaceStatesProvider(id).notifier).commit(
+      role: event.role,
+      textureId: event.texture,
+      surfacePosition: event.bounds.topLeft,
+      surfaceSize: event.bounds.size,
+      scale: event.scale,
+      bufferSourceBox: event.source,
+      bufferSize: event.buffer,
+      inputRegion: event.input,
+      opaqueRect: event.opaque,
+      subsurfacesBelow: [for (final child in event.below) child.id],
+      subsurfacesAbove: [for (final child in event.above) child.id],
+    );
+    if (event.xdg case final xdg?) {
       ref
-          .read(subsurfaceStatesProvider(id).notifier)
-          .commit(position: position);
+          .read(xdgSurfaceStatesProvider(id).notifier)
+          .commit(role: xdg.role, visibleBounds: xdg.bounds);
     }
-
-    ref.read(surfaceStatesProvider(viewId).notifier).commit(
-          role: SurfaceRole.values[role],
-          textureId: textureId,
-          surfacePosition: Offset(x.toDouble(), y.toDouble()),
-          surfaceSize: Size(width.toDouble(), height.toDouble()),
-          scale: scale.toDouble(),
-          bufferSourceBox: bufferSourceBox,
-          bufferSize: bufferSize,
-          subsurfacesBelow: subsurfaceIdsBelow,
-          subsurfacesAbove: subsurfaceIdsAbove,
-          inputRegion: inputRegionRect,
-          opaqueRect: surface["opaque_rect"] is List
-              ? Rect.fromLTRB(
-                  (surface["opaque_rect"][0] as num).toDouble(),
-                  (surface["opaque_rect"][1] as num).toDouble(),
-                  (surface["opaque_rect"][2] as num).toDouble(),
-                  (surface["opaque_rect"][3] as num).toDouble(),
-                )
-              : Rect.zero,
-        );
-
-    bool hasXdgSurface = event["has_xdg_surface"];
-    if (hasXdgSurface) {
-      dynamic xdgSurface = event["xdg_surface"];
-      int role = xdgSurface["role"];
-      int x = xdgSurface["x"];
-      int y = xdgSurface["y"];
-      int width = xdgSurface["width"];
-      int height = xdgSurface["height"];
-
-      ref.read(xdgSurfaceStatesProvider(viewId).notifier).commit(
-            role: XdgSurfaceRole.values[role],
-            visibleBounds: Rect.fromLTWH(
-              x.toDouble(),
-              y.toDouble(),
-              width.toDouble(),
-              height.toDouble(),
-            ),
-          );
-
-      bool hasXdgPopup = event["has_xdg_popup"];
-      if (hasXdgPopup) {
-        dynamic xdgPopup = event["xdg_popup"];
-        int parentId = xdgPopup["parent_id"];
-        int x = xdgPopup["x"];
-        int y = xdgPopup["y"];
-
-        ref.read(xdgPopupStatesProvider(viewId).notifier).commit(
-              parentViewId: parentId,
-              position: Offset(x.toDouble(), y.toDouble()),
-            );
-      }
-    }
-
-    final useGenericToplevelPath = _genericToplevelViewIds.contains(viewId);
-    bool hasToplevelDecoration = event["has_toplevel_decoration"];
-    if (hasToplevelDecoration && !useGenericToplevelPath) {
-      int toplevelDecorationInt = event["toplevel_decoration"];
-      var decoration = ToplevelDecoration.fromInt(toplevelDecorationInt);
+    if (event.popup case final popup?) {
       ref
-          .read(xdgToplevelStatesProvider(viewId).notifier)
-          .setDecoration(decoration);
+          .read(xdgPopupStatesProvider(id).notifier)
+          .commit(parentViewId: popup.parent, position: popup.position);
     }
-
-    bool hasToplevelTitle = event["has_toplevel_title"];
-    String? toplevelTitle;
-    if (hasToplevelTitle && !useGenericToplevelPath) {
-      String title = event["toplevel_title"];
-      toplevelTitle = title;
-      ref.read(xdgToplevelStatesProvider(viewId).notifier).setTitle(title);
+    if (_genericToplevelViewIds.contains(id)) return;
+    if (event.decoration == null &&
+        event.title == null &&
+        event.appId == null) {
+      return;
     }
-
-    bool hasToplevelAppId = event["has_toplevel_app_id"];
-    String? toplevelAppId;
-    if (hasToplevelAppId && !useGenericToplevelPath) {
-      String appId = event["toplevel_app_id"];
-      toplevelAppId = appId;
-      ref.read(xdgToplevelStatesProvider(viewId).notifier).setAppId(appId);
+    final top = ref.read(xdgToplevelStatesProvider(id).notifier);
+    if (event.decoration case final value?) top.setDecoration(value);
+    if (event.title case final value?) top.setTitle(value);
+    if (event.appId case final value?) top.setAppId(value);
+    if (event.title != null || event.appId != null) {
+      _upsertWindowInfo(id, title: event.title, appId: event.appId);
     }
-    if (toplevelTitle != null || toplevelAppId != null) {
-      _upsertWindowInfo(viewId, title: toplevelTitle, appId: toplevelAppId);
-    }
-  }
-
-  XdgSurfaceRole _xdgRole(int viewId, dynamic event) {
-    final role = ref.read(xdgSurfaceStatesProvider(viewId)).role;
-    final mappedRole = event["role"];
-    if (role == XdgSurfaceRole.none && mappedRole is int &&
-        mappedRole >= 0 && mappedRole < XdgSurfaceRole.values.length) {
-      return XdgSurfaceRole.values[mappedRole];
-    }
-    return role;
-  }
-
-  void _mapXdgSurface(dynamic event) {
-    int viewId = event["view_id"];
-    final role = _xdgRole(viewId, event);
-    switch (role) {
-      case XdgSurfaceRole.none:
-        if (kDebugMode) {
-          assert(false);
-        }
-        break;
-      case XdgSurfaceRole.toplevel:
-        if (_genericToplevelViewIds.contains(viewId)) {
-          break;
-        }
-        _mapToplevelView(viewId);
-        break;
-      case XdgSurfaceRole.popup:
-        ref.read(xdgPopupStatesProvider(viewId).notifier).map();
-        break;
-    }
-  }
-
-  void _unmapXdgSurface(dynamic event) {
-    int viewId = event["view_id"];
-
-    final role = _xdgRole(viewId, event);
-    switch (role) {
-      case XdgSurfaceRole.none:
-        if (kDebugMode) {
-          assert(false);
-        }
-        break; // Unreachable.
-      case XdgSurfaceRole.toplevel:
-        if (_genericToplevelViewIds.contains(viewId)) {
-          break;
-        }
-        _unmapToplevelView(viewId);
-        break;
-      case XdgSurfaceRole.popup:
-        ref.read(xdgPopupStatesProvider(viewId).notifier).unmap();
-        break;
-    }
-  }
-
-  void _mapSubsurface(dynamic event) {
-    int viewId = event["view_id"];
-
-    ref.read(subsurfaceStatesProvider(viewId).notifier).map(true);
-  }
-
-  void _unmapSubsurface(dynamic event) {
-    int viewId = event["view_id"];
-
-    ref.read(subsurfaceStatesProvider(viewId).notifier).map(false);
-    ref.invalidate(subsurfaceWidgetProvider(viewId));
   }
 
   void _sendTextInputEvent(dynamic event) {
     state.textInputEventsSink.add(event);
   }
 
-  void _onGenericToplevelEvent(String method, dynamic event) {
-    if (event is! Map) {
+  void _applyWindowEvent(WindowEvent event) {
+    final id = event.id;
+    if (surfaceTextures.isRetired(id)) return;
+    if (event.generic) {
+      _genericToplevelViewIds.add(id);
+      if (event.protocol case final protocol? when protocol.isNotEmpty) {
+        _genericToplevelProtocols[id] = protocol;
+      }
+    } else if (_genericToplevelViewIds.contains(id)) {
       return;
     }
-    final dynamic rawViewId = event["view_id"];
-    if (rawViewId is! num) {
-      return;
-    }
-    final viewId = rawViewId.toInt();
-    _markGenericToplevelView(viewId, event["protocol"]);
 
-    switch (method) {
-      case "map_toplevel_surface":
-        _ensureToplevelRole(viewId);
-        _mapToplevelView(viewId);
-        break;
-      case "unmap_toplevel_surface":
-        _genericToplevelProtocols.remove(viewId);
-        _unmapToplevelView(viewId);
-        break;
-      case "commit_toplevel_surface":
-        _handleGenericToplevelCommit(viewId, event);
-        break;
-      case "set_toplevel_title":
-        final dynamic rawTitle = event["title"];
-        if (rawTitle is String) {
-          ref
-              .read(xdgToplevelStatesProvider(viewId).notifier)
-              .setTitle(rawTitle);
-          _upsertWindowInfo(viewId, title: rawTitle);
+    switch (event.kind) {
+      case WindowEventKind.map:
+      case WindowEventKind.unmap:
+        final mapped = event.kind == WindowEventKind.map;
+        if (!event.generic) {
+          final knownRole = ref.read(xdgSurfaceStatesProvider(id)).role;
+          final role =
+              knownRole == XdgSurfaceRole.none ? event.role : knownRole;
+          if (role == XdgSurfaceRole.popup) {
+            final popup = ref.read(xdgPopupStatesProvider(id).notifier);
+            mapped ? popup.map() : popup.unmap();
+            return;
+          }
+          if (role != XdgSurfaceRole.toplevel) return;
         }
-        break;
-      case "set_toplevel_app_id":
-        final dynamic rawAppId = event["app_id"];
-        if (rawAppId is String) {
-          ref
-              .read(xdgToplevelStatesProvider(viewId).notifier)
-              .setAppId(rawAppId);
-          _upsertWindowInfo(viewId, appId: rawAppId);
+        if (mapped) {
+          _ensureToplevelRole(id);
+          _mapToplevelView(id);
+        } else {
+          _unmapToplevelView(id);
         }
-        break;
-      case "set_toplevel_state":
-        final dynamic rawMaximized = event["maximized"];
-        final dynamic rawVisible = event["visible"];
-        if (rawMaximized is bool && rawVisible is bool) {
-          ref.read(xdgToplevelStatesProvider(viewId).notifier).setWindowState(
-              visible: rawVisible,
-              maximized: rawMaximized,
-              fullscreen: event["fullscreen"] as bool?);
-          _upsertWindowInfo(
-            viewId,
-            visible: rawVisible,
-            maximized: rawMaximized,
-            fullscreen: event["fullscreen"] as bool?,
-          );
+      case WindowEventKind.commit:
+        final bounds = event.bounds;
+        if (bounds == null) {
+          _ensureToplevelRole(id);
+        } else {
+          ref.read(xdgSurfaceStatesProvider(id).notifier).commit(
+                role: XdgSurfaceRole.toplevel,
+                visibleBounds:
+                    isXwaylandView(id) ? Offset.zero & bounds.size : bounds,
+              );
         }
-        break;
+        if (event.decoration case final value?) {
+          ref.read(xdgToplevelStatesProvider(id).notifier).setDecoration(value);
+        }
+        _applyWindowMetadata(event);
+      case WindowEventKind.title:
+      case WindowEventKind.appId:
+        _applyWindowMetadata(event);
+      case WindowEventKind.state:
+        ref.read(xdgToplevelStatesProvider(id).notifier).setWindowState(
+            visible: event.visible!,
+            maximized: event.maximized!,
+            fullscreen: event.fullscreen);
+        _upsertWindowInfo(id,
+            visible: event.visible,
+            maximized: event.maximized,
+            fullscreen: event.fullscreen,
+            protocol: event.protocol);
     }
   }
 
-  void _markGenericToplevelView(int viewId, dynamic protocol) {
-    _genericToplevelViewIds.add(viewId);
-    if (protocol is String && protocol.isNotEmpty) {
-      _genericToplevelProtocols[viewId] = protocol;
-      if (_toplevelWindows.containsKey(viewId)) {
-        _upsertWindowInfo(viewId, protocol: protocol);
-      }
-    }
+  void _applyWindowMetadata(WindowEvent event) {
+    final top = ref.read(xdgToplevelStatesProvider(event.id).notifier);
+    if (event.title case final value?) top.setTitle(value);
+    if (event.appId case final value?) top.setAppId(value);
+    _upsertWindowInfo(event.id,
+        title: event.title, appId: event.appId, protocol: event.protocol);
   }
 
   bool isXwaylandView(int viewId) =>
@@ -813,60 +698,6 @@ class PlatformApi extends _$PlatformApi {
         );
   }
 
-  void _handleGenericToplevelCommit(int viewId, Map event) {
-    final dynamic rawX = event["x"];
-    final dynamic rawY = event["y"];
-    final dynamic rawWidth = event["width"];
-    final dynamic rawHeight = event["height"];
-    final isXwayland = _genericToplevelProtocols[viewId] == "xwayland";
-    if (rawX is num && rawY is num && rawWidth is num && rawHeight is num) {
-      final visibleX = isXwayland ? 0.0 : rawX.toDouble();
-      final visibleY = isXwayland ? 0.0 : rawY.toDouble();
-      ref.read(xdgSurfaceStatesProvider(viewId).notifier).commit(
-            role: XdgSurfaceRole.toplevel,
-            visibleBounds: Rect.fromLTWH(
-              visibleX,
-              visibleY,
-              rawWidth.toDouble(),
-              rawHeight.toDouble(),
-            ),
-          );
-    } else {
-      _ensureToplevelRole(viewId);
-    }
-
-    if (event["has_decoration"] == true) {
-      final dynamic rawDecoration = event["decoration"];
-      if (rawDecoration is num) {
-        final decoration = ToplevelDecoration.fromInt(rawDecoration.toInt());
-        ref
-            .read(xdgToplevelStatesProvider(viewId).notifier)
-            .setDecoration(decoration);
-      }
-    }
-
-    String? title;
-    String? appId;
-    if (event["has_title"] == true) {
-      final dynamic rawTitle = event["title"];
-      if (rawTitle is String) {
-        title = rawTitle;
-        ref.read(xdgToplevelStatesProvider(viewId).notifier).setTitle(rawTitle);
-      }
-    }
-
-    if (event["has_app_id"] == true) {
-      final dynamic rawAppId = event["app_id"];
-      if (rawAppId is String) {
-        appId = rawAppId;
-        ref.read(xdgToplevelStatesProvider(viewId).notifier).setAppId(rawAppId);
-      }
-    }
-    if (title != null || appId != null) {
-      _upsertWindowInfo(viewId, title: title, appId: appId);
-    }
-  }
-
   void _interactiveMove(dynamic event) {
     int viewId = event["view_id"];
     ref
@@ -881,43 +712,6 @@ class PlatformApi extends _$PlatformApi {
     ref
         .read(xdgToplevelStatesProvider(viewId).notifier)
         .requestInteractiveResize(resizeEdge);
-  }
-
-  void _setTitle(dynamic event) {
-    int viewId = event["view_id"];
-    if (_genericToplevelViewIds.contains(viewId)) {
-      return;
-    }
-    String title = event["title"];
-    ref.read(xdgToplevelStatesProvider(viewId).notifier).setTitle(title);
-    _upsertWindowInfo(viewId, title: title);
-  }
-
-  void _setAppId(dynamic event) {
-    int viewId = event["view_id"];
-    if (_genericToplevelViewIds.contains(viewId)) {
-      return;
-    }
-    String appId = event["app_id"];
-    ref.read(xdgToplevelStatesProvider(viewId).notifier).setAppId(appId);
-    _upsertWindowInfo(viewId, appId: appId);
-  }
-
-  void _setWindowState(dynamic event) {
-    int viewId = event["view_id"];
-    if (_genericToplevelViewIds.contains(viewId)) {
-      return;
-    }
-    bool maximized = event["maximized"] as bool;
-    bool visible = event["visible"] as bool;
-    ref.read(xdgToplevelStatesProvider(viewId).notifier).setWindowState(
-        visible: visible,
-        maximized: maximized,
-        fullscreen: event["fullscreen"] as bool?);
-    _upsertWindowInfo(viewId,
-        visible: visible,
-        maximized: maximized,
-        fullscreen: event["fullscreen"] as bool?);
   }
 
   void _setMonitors(dynamic event) {
@@ -974,6 +768,9 @@ class PlatformApi extends _$PlatformApi {
 }
 
 class PlatformApiState {
+  static PlatformApiState? _owner;
+  final previewsVisible = ValueNotifier(true);
+
   final _textInputEventsStreamController =
       StreamController<dynamic>.broadcast();
   late final Stream<dynamic> textInputEventsStream;
@@ -1004,6 +801,18 @@ class PlatformApiState {
     windowUnmappedSink = _windowUnmappedController.sink;
     windowInventoryStream = _windowInventoryController.stream;
     windowInventorySink = _windowInventoryController.sink;
+  }
+
+  void dispose() {
+    if (identical(_owner, this)) {
+      platform.setMethodCallHandler(null);
+      _owner = null;
+    }
+    previewsVisible.dispose();
+    _windowMappedController.close();
+    _windowUnmappedController.close();
+    _windowInventoryController.close();
+    _textInputEventsStreamController.close();
   }
 }
 

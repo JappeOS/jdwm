@@ -7,6 +7,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'package:jdwm/src/backend/platform_api.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/ui/common/window_layer.dart';
+import 'package:jdwm/src/ui/common/window_preview.dart';
 import 'package:jdwm/src/ui/common/popup_stack.dart';
 import 'package:jdwm/src/ui/common/xdg_toplevel_surface.dart';
 import 'package:jdwm/src/window_manager.dart';
@@ -101,13 +102,20 @@ void main() {
               MonitorConfig(id: 'main', bounds: Rect.fromLTWH(0, 0, 800, 600))
             ],
             monitorBuilder: (_, __) => const Text('shell'),
+            monitorOverlayBuilder: (_, __) => const WindowPreview(viewId: 1),
           ),
         ),
       ),
     ));
     await tester.pump();
-    await helpers.sendEvent(tester, 'commit_toplevel_surface', 1, 'xdg',
-        {'has_decoration': true, 'decoration': 2});
+    await helpers.sendEvent(tester, 'commit_toplevel_surface', 1, 'xdg', {
+      'has_decoration': true,
+      'decoration': 2,
+      'x': 0,
+      'y': 0,
+      'width': 200,
+      'height': 100
+    });
     await helpers.sendEvent(tester, 'map_toplevel_surface', 1, 'xdg');
     final manager = key.currentState!;
     final entry = manager.getAllWindows().single;
@@ -115,10 +123,15 @@ void main() {
         tester.element(find.byType(XdgToplevelSurface)),
         listen: false);
     final api = container.read(platformApiProvider.notifier);
+    final previewTexture = find.descendant(
+        of: find.byType(WindowPreview), matching: find.byType(Texture));
+    expect(previewTexture, findsOneWidget);
     acknowledgement = Completer<void>();
     visible.value = false;
     await tester.pump();
     expect(manager.windowsVisible, isFalse);
+    expect(previewTexture, findsNothing);
+    expect(manager.visibility.value.status, WindowVisibilityStatus.pending);
     // Do not make the clients invisible until their native input is blocked.
     expect(find.byType(XdgToplevelSurface), findsOneWidget);
     acknowledgement.complete();
@@ -160,16 +173,61 @@ void main() {
     await tester.pump();
     expect(manager.windowsVisible, isFalse);
     expect(find.byType(XdgToplevelSurface), findsNothing);
+    expect(previewTexture, findsNothing);
+    acknowledgement.completeError(PlatformException(code: 'unavailable'));
+    await tester.pump();
+    expect(tester.takeException(), isA<PlatformException>());
+    expect(manager.visibility.value.status, WindowVisibilityStatus.failed);
+    expect(manager.visibility.value.acknowledged, isFalse);
+    expect(previewTexture, findsNothing);
+    acknowledgement = Completer<void>();
+    final retry = manager.retryWindowVisibility();
     acknowledgement.complete();
     await tester.pump();
     await tester.pump();
+    await retry;
+    expect(
+        manager.visibility.value.status, WindowVisibilityStatus.acknowledged);
+    expect(previewTexture, findsOneWidget);
     expect(manager.windowsVisible, isTrue);
     expect(find.byType(XdgToplevelSurface), findsNWidgets(2));
     expect(container.read(xdgToplevelStatesProvider(1)).focusNode.hasFocus,
         isFalse);
     await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
     visible.dispose();
     tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('platform'), null);
+  });
+  testWidgets('a late show acknowledgement cannot reopen input or previews',
+      (tester) async {
+    final requests = <Completer<void>>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('platform'), (call) async {
+      if (call.method == 'set_client_input_enabled' && requests.length < 2) {
+        final response = Completer<void>();
+        requests.add(response);
+        await response.future;
+      }
+      return null;
+    });
+    final key = GlobalKey<WindowManagerState>();
+    Future<void> show(bool visible) => tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: WindowManager(key: key, windowsVisible: visible),
+        ));
+    await show(true);
+    await show(false);
+    requests.last.complete();
+    await tester.pump();
+    requests.first.complete();
+    await tester.pump();
+    final manager = key.currentState!;
+    expect(manager.visibility.value.acknowledged, isFalse);
+    expect(
+        manager.visibility.value.status, WindowVisibilityStatus.acknowledged);
+    expect(manager.windowsVisible, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
   });
 }

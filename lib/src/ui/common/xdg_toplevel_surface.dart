@@ -1,8 +1,6 @@
-import 'package:jdwm/src/util/flutter_frame_trace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:jdwm/src/backend/platform_api.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/surface_state.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 
@@ -63,15 +61,6 @@ class _SurfaceFocus extends ConsumerWidget {
 
             return Focus(
               focusNode: focusNode,
-              onFocusChange: (bool focused) {
-                FlutterFrameTrace.activationChanged();
-                final platformApi = ref.read(platformApiProvider.notifier);
-                if (focused) {
-                  platformApi.activateWindow(viewId, true);
-                } else {
-                  platformApi.activateWindow(viewId, false);
-                }
-              },
               child: child!,
             );
           },

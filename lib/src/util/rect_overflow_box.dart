@@ -1,26 +1,28 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-// Crops the child to a rectangle inside it.
-// The size of this widget will be the size of the rectangle.
-// The child can still visually overflow even though hit-testing doesn't work outside the rectangle.
+/// Displays a surface in a viewport whose origin is [rect.topLeft] in
+/// surface-local coordinates. Callers control clipping outside the viewport.
 class RectOverflowBox extends StatelessWidget {
   final Widget child;
   final Rect rect;
 
   const RectOverflowBox({
-    Key? key,
+    super.key,
     required this.rect,
     required this.child,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
-    return SizedOverflowBox(
-      alignment: Alignment.topLeft,
+    return SizedBox.fromSize(
       size: rect.size,
-      child: Transform.translate(
-        offset: -Offset(rect.left, rect.top),
-        child: child,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Leave both axes unsized so the surface keeps its committed size,
+          // including any shadow margins outside the window geometry.
+          Positioned(left: -rect.left, top: -rect.top, child: child),
+        ],
       ),
     );
   }

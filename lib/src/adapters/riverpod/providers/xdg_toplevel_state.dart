@@ -17,7 +17,7 @@ final xdgToplevelControllerProvider = Provider<XdgToplevelController>(
   (ref) => const XdgToplevelController(),
 );
 
-@Riverpod(keepAlive: true)
+@riverpod
 XdgToplevelSurface xdgToplevelSurfaceWidget(Ref ref, int viewId) {
   return XdgToplevelSurface(
     key: ref.watch(
@@ -42,10 +42,11 @@ abstract class XdgToplevelState with _$XdgToplevelState {
   }) = _XdgToplevelState;
 }
 
-@Riverpod(keepAlive: true)
+@riverpod
 class XdgToplevelStates extends _$XdgToplevelStates {
   @override
   XdgToplevelState build(int viewId) {
+    retainSurfaceState(ref, viewId);
     final focusNode = FocusNode();
 
     // Cannot access `state` inside onDispose.

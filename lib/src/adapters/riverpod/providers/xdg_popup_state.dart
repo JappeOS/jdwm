@@ -1,3 +1,4 @@
+import 'package:jdwm/src/backend/platform_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:jdwm/src/ui/common/popup_stack.dart';
@@ -16,7 +17,7 @@ final xdgPopupControllerProvider = Provider<XdgPopupController>(
   (ref) => const XdgPopupController(),
 );
 
-@Riverpod(keepAlive: true)
+@riverpod
 Popup popupWidget(Ref ref, int viewId) {
   return Popup(
     key: ref.watch(
@@ -35,10 +36,11 @@ abstract class XdgPopupState with _$XdgPopupState {
   }) = _XdgPopupState;
 }
 
-@Riverpod(keepAlive: true)
+@riverpod
 class XdgPopupStates extends _$XdgPopupStates {
   @override
   XdgPopupState build(int viewId) {
+    retainSurfaceState(ref, viewId);
     return _fromSnapshot(
       ref.read(xdgPopupControllerProvider).initial(
             animationsKey: GlobalKey<AnimationsState>(),

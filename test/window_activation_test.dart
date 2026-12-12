@@ -84,8 +84,33 @@ void main() {
           ]));
     }
     await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
     tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('platform'), null);
+  });
+
+  testWidgets('closing the active window skips a minimized successor',
+      (tester) async {
+    final manager = (await mountManager(tester, [])).currentState!;
+    for (final id in [1, 2, 3]) {
+      await sendEvent(tester, 'map_toplevel_surface', id, 'xdg');
+    }
+
+    final windows = manager.getAllWindows();
+    expect(manager.activeWindowId.value, windows[2].id);
+    await sendEvent(tester, 'set_toplevel_state', 2, 'xdg',
+        {'visible': false, 'maximized': false});
+    await sendEvent(tester, 'unmap_toplevel_surface', 3, 'xdg');
+    expect(manager.activeWindowId.value, windows[0].id);
+    expect(
+        manager
+            .getManagedWindowsByFocus()
+            .where((w) => w.focused)
+            .single
+            .viewId,
+        1);
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
   });
 
   for (final protocol in ['xdg', 'xwayland']) {
@@ -110,7 +135,8 @@ void main() {
       await manager.requestMinimize(window.id);
       await tester.pump();
       expect(
-          calls.where((call) => call.method == 'change_window_visibility')
+          calls
+              .where((call) => call.method == 'change_window_visibility')
               .map((call) => call.arguments),
           [
             {'view_id': 1, 'visible': false}
@@ -149,6 +175,7 @@ void main() {
           isEmpty);
 
       await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
       tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('platform'), null);
     });

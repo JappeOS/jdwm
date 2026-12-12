@@ -20,7 +20,7 @@ final class SurfaceWidgetProvider
       : super(
           retry: null,
           name: r'surfaceWidgetProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -68,7 +68,7 @@ final class SurfaceWidgetProvider
   }
 }
 
-String _$surfaceWidgetHash() => r'c1ff8eac9d2917a36bebe3639369a0405909540c';
+String _$surfaceWidgetHash() => r'6c9354fd672aea4c523ca552352cb13a20cccd2f';
 
 final class SurfaceWidgetFamily extends $Family
     with $FunctionalFamilyOverride<Surface, int> {
@@ -78,7 +78,7 @@ final class SurfaceWidgetFamily extends $Family
           name: r'surfaceWidgetProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   SurfaceWidgetProvider call(
@@ -100,7 +100,7 @@ final class SurfaceStatesProvider
       : super(
           retry: null,
           name: r'surfaceStatesProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -138,7 +138,7 @@ final class SurfaceStatesProvider
   }
 }
 
-String _$surfaceStatesHash() => r'7d2f587798f4f7ee0a7defa2644abaa9081ffc2d';
+String _$surfaceStatesHash() => r'267ac3c82d381805cc5e61f4a89388140bad122a';
 
 final class SurfaceStatesFamily extends $Family
     with
@@ -150,7 +150,7 @@ final class SurfaceStatesFamily extends $Family
           name: r'surfaceStatesProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   SurfaceStatesProvider call(

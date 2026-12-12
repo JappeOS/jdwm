@@ -54,6 +54,7 @@ void main() {
     await show(null);
     await event('texture_destroyed', 2);
     await event('texture_destroyed', 3); // Registered but never displayed.
+    await event('texture_destroyed', 2);
     expect(releases, [1, 2, 3]);
 
     // A client can map and close before the first buffer commit reaches Dart.

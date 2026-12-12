@@ -305,10 +305,11 @@ void zenith_surface_destroy(wl_listener* listener, void* data) {
 		else ++it;
 	}
 
-	if (had_texture && server->embedder_state) {
-		server->embedder_state->external_textures.surface_destroyed(zenith_surface->id);
+	if (server->embedder_state) {
+		if (had_texture)
+			server->embedder_state->external_textures.surface_destroyed(zenith_surface->id);
 		if (!server->is_shutting_down())
-			server->embedder_state->notify_texture_destroyed(zenith_surface->id);
+			server->embedder_state->notify_surface_destroyed(zenith_surface->id, had_texture);
 	}
 
 	bool erased = server->surfaces.erase(zenith_surface->id);
@@ -388,7 +389,7 @@ int extract_fd_from_native_fence(EGLSyncKHR* sync_out) {
 		*sync_out = EGL_NO_SYNC_KHR;
 		return -1;
 	}
-	
+
 	return export_native_fence(wlr_egl_get_display(egl), sync_out);
 }
 

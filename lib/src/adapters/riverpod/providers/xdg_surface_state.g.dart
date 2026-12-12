@@ -19,7 +19,7 @@ final class XdgSurfaceStatesProvider
       : super(
           retry: null,
           name: r'xdgSurfaceStatesProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -57,7 +57,7 @@ final class XdgSurfaceStatesProvider
   }
 }
 
-String _$xdgSurfaceStatesHash() => r'760fabafe3d0a251621587fc91050d43bd7da42a';
+String _$xdgSurfaceStatesHash() => r'ce75a94c4c8d1a856679cf1585229858647b45bb';
 
 final class XdgSurfaceStatesFamily extends $Family
     with
@@ -69,7 +69,7 @@ final class XdgSurfaceStatesFamily extends $Family
           name: r'xdgSurfaceStatesProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   XdgSurfaceStatesProvider call(

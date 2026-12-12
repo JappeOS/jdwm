@@ -41,6 +41,55 @@ void main() {
     expect(tester.getSize(find.byKey(viewportKey)), geometry.size);
   });
 
+  testWidgets('a constrained client viewport preserves surface edges and input',
+      (tester) async {
+    const crop = Rect.fromLTWH(17, 9, 300, 180);
+    const surfaceSize = Size(340, 210);
+    const viewportKey = ValueKey('viewport');
+    const surfaceKey = ValueKey('surface');
+    final hits = <Offset>[];
+
+    await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.fromSize(
+            key: viewportKey,
+            size: crop.size,
+            child: ClipRect(
+              child: RectOverflowBox(
+                rect: crop,
+                child: SizedBox.fromSize(
+                  key: surfaceKey,
+                  size: surfaceSize,
+                  child: Listener(
+                    onPointerDown: (event) => hits.add(event.localPosition),
+                    child: const ColoredBox(color: Colors.red),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )));
+
+    final viewport = tester.getRect(find.byKey(viewportKey));
+    for (final point in [
+      viewport.centerRight - const Offset(1, 0),
+      viewport.bottomCenter - const Offset(0, 1),
+      viewport.bottomRight - const Offset(1, 1),
+      viewport.bottomRight + const Offset(1, 1),
+    ]) {
+      await tester.tapAt(point);
+    }
+
+    expect(hits, [
+      crop.centerRight - const Offset(1, 0),
+      crop.bottomCenter - const Offset(0, 1),
+      crop.bottomRight - const Offset(1, 1),
+    ]);
+    expect(tester.getRect(find.byKey(surfaceKey)),
+        (viewport.topLeft - crop.topLeft) & surfaceSize);
+  });
+
   test('surfaces without window geometry use their destination size', () {
     expect(
       backendManagedSurfaceRect(

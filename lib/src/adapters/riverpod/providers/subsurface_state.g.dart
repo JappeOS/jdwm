@@ -20,7 +20,7 @@ final class SubsurfaceWidgetProvider
       : super(
           retry: null,
           name: r'subsurfaceWidgetProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -68,7 +68,7 @@ final class SubsurfaceWidgetProvider
   }
 }
 
-String _$subsurfaceWidgetHash() => r'a1c0047a157e74259ca9f6123be4a3bb862b8fe3';
+String _$subsurfaceWidgetHash() => r'7312d62fb19d9eda435993099748af845bdc9946';
 
 final class SubsurfaceWidgetFamily extends $Family
     with $FunctionalFamilyOverride<Subsurface, int> {
@@ -78,7 +78,7 @@ final class SubsurfaceWidgetFamily extends $Family
           name: r'subsurfaceWidgetProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   SubsurfaceWidgetProvider call(
@@ -100,7 +100,7 @@ final class SubsurfaceStatesProvider
       : super(
           retry: null,
           name: r'subsurfaceStatesProvider',
-          isAutoDispose: false,
+          isAutoDispose: true,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -138,7 +138,7 @@ final class SubsurfaceStatesProvider
   }
 }
 
-String _$subsurfaceStatesHash() => r'60f3a340b9df78579fe67d00f1ab44cb42866557';
+String _$subsurfaceStatesHash() => r'3ecfc99095fef1c47231a7160b08c3c7fddf58f9';
 
 final class SubsurfaceStatesFamily extends $Family
     with
@@ -150,7 +150,7 @@ final class SubsurfaceStatesFamily extends $Family
           name: r'subsurfaceStatesProvider',
           dependencies: null,
           $allTransitiveDependencies: null,
-          isAutoDispose: false,
+          isAutoDispose: true,
         );
 
   SubsurfaceStatesProvider call(

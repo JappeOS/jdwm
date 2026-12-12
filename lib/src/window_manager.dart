@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -16,12 +17,15 @@ import '../zenith_backend.dart';
 import 'client_cursor.dart';
 import 'input/pointer_focus_manager.dart';
 import 'ui/common/window_layer.dart';
+import 'ui/common/window_preview.dart' show PreviewVisibility;
 import 'monitor_region.dart';
 import 'ui/common/window_command_error.dart';
 import 'window_entry.dart';
 import 'window_metadata.dart';
 import 'window_hierarchy.dart';
 import 'window_registry.dart';
+
+part 'backend_session.dart';
 
 @immutable
 class ManagedWindowInfo {
@@ -68,6 +72,10 @@ class WindowManager extends StatefulWidget {
       monitorOverlayBuilder;
   final bool enableZenithBackend;
 
+  /// Defaults to the engine's shared session. A session supports one mounted
+  /// manager, and keeps receiving native events between manager mounts.
+  final JdwmBackendSession? session;
+
   /// Whether application windows and popups are painted and can receive input.
   /// Hidden windows retain their state. Monitor backgrounds/overlays remain
   /// interactive. Showing windows does not restore their old keyboard focus.
@@ -82,6 +90,7 @@ class WindowManager extends StatefulWidget {
     this.monitorOverlayBuilder,
     this.enableZenithBackend = true,
     this.windowsVisible = true,
+    this.session,
   });
 
   @override
@@ -96,17 +105,72 @@ class WindowManagerState extends State<WindowManager> {
   bool _clientInputReady = true;
   late bool _paintWindows;
   int _visibilityRevision = 0;
+
+  static const _autoMonitorId = '__jdwm_auto_monitor__';
+
+  JdwmBackendSession? _session;
+  late final WindowRegistry _registry;
+  final _active = ValueNotifier<WindowEntryId?>(null);
+  late final ValueNotifier<WindowVisibilityState> _visibility;
+  final Map<String, GlobalKey> _regionKeys = {};
+  final Map<int, List<ProviderSubscription>> _backendSubscriptions = {};
+  final Map<int, VoidCallback> _backendFocusNodeDetachers = {};
+  final Map<int, Rect> _lastRequestedBackendGeometries = {};
+  late final Set<int> _backendInitialPlacementDone;
+  final Set<VoidCallback> _windowStateListeners = <VoidCallback>{};
+  List<MonitorConfig> _effectiveMonitors = const [];
+
+  final _clientCursor = ValueNotifier<Widget?>(null);
+  ProviderContainer? _backendContainer;
+
+  ProviderSubscription? _monitorListSubscription;
+  ProviderSubscription? _metadataSubscription;
+  List<MonitorConfig> _backendMonitorConfigs = const [];
+  bool _hasBackendMonitorLayout = false;
+  List<MonitorConfig> _placementMonitorConfigs = const [];
+  bool? _cursorVisible;
+
+  final _localFocus = <WindowEntryId, FocusNode>{};
+  WindowEntryId? _restoreFocus;
+  int? _activeView;
+
   bool get windowsVisible => widget.windowsVisible && _clientInputReady;
+
+  ValueListenable<WindowEntryId?> get activeWindowId => _active;
+  ValueListenable<WindowVisibilityState> get visibility => _visibility;
+
+  Future<void> retryWindowVisibility() {
+    if (_visibility.value.status != WindowVisibilityStatus.failed) {
+      return Future.value();
+    }
+    return _syncWindowVisibility();
+  }
 
   Future<void> _syncWindowVisibility() async {
     final revision = ++_visibilityRevision;
     final visible = widget.windowsVisible;
-    if (!visible) endClientCursor();
+    if (!visible) {
+      _restoreFocus = null;
+      endClientCursor();
+      _setActive(null);
+    }
+    _visibility.value = (
+      requested: visible,
+      acknowledged: _visibility.value.acknowledged,
+      status: WindowVisibilityStatus.pending,
+      error: null
+    );
     _clientInputReady = false;
     final container = _backendContainer;
     if (container == null) {
       _clientInputReady = true;
       _paintWindows = visible;
+      _visibility.value = (
+        requested: visible,
+        acknowledged: visible,
+        status: WindowVisibilityStatus.acknowledged,
+        error: null
+      );
       return;
     }
     container.read(pointerFocusManagerProvider).reset();
@@ -119,7 +183,20 @@ class WindowManagerState extends State<WindowManager> {
         _clientInputReady = true;
         _paintWindows = visible;
       });
+      _visibility.value = (
+        requested: visible,
+        acknowledged: visible,
+        status: WindowVisibilityStatus.acknowledged,
+        error: null
+      );
     } catch (error, stack) {
+      if (!mounted || revision != _visibilityRevision) return;
+      _visibility.value = (
+        requested: visible,
+        acknowledged: _visibility.value.acknowledged,
+        status: WindowVisibilityStatus.failed,
+        error: error
+      );
       // Never silently fall back to visual-only hiding on an older backend.
       FlutterError.reportError(FlutterErrorDetails(
         exception: error,
@@ -129,28 +206,6 @@ class WindowManagerState extends State<WindowManager> {
       ));
     }
   }
-
-  static const _autoMonitorId = '__jdwm_auto_monitor__';
-
-  final _registry = WindowRegistry();
-  final _pendingClose = <WindowEntryId, Future<void>>{};
-  final Map<String, GlobalKey> _regionKeys = {};
-  final Map<int, List<ProviderSubscription>> _backendSubscriptions = {};
-  final Map<int, VoidCallback> _backendFocusNodeDetachers = {};
-  final Map<int, Rect> _lastRequestedBackendGeometries = {};
-  final Set<int> _backendInitialPlacementDone = {};
-  final Set<VoidCallback> _windowStateListeners = <VoidCallback>{};
-  List<MonitorConfig> _effectiveMonitors = const [];
-
-  final _clientCursor = ValueNotifier<Widget?>(null);
-  ProviderContainer? _backendContainer;
-  ProviderSubscription? _mappedWindowsSubscription;
-  ProviderSubscription? _monitorListSubscription;
-  ProviderSubscription? _metadataSubscription;
-  List<MonitorConfig> _backendMonitorConfigs = const [];
-  bool _hasBackendMonitorLayout = false;
-  List<MonitorConfig> _placementMonitorConfigs = const [];
-  bool? _cursorVisible;
 
   String _resolvedBackendWindowTitle({
     required int viewId,
@@ -192,7 +247,20 @@ class WindowManagerState extends State<WindowManager> {
   @override
   void initState() {
     super.initState();
-    _paintWindows = widget.windowsVisible;
+    _session = widget.enableZenithBackend
+        ? widget.session ?? JdwmBackendSession.shared
+        : null;
+    _registry = _session?._registry ?? WindowRegistry();
+    _backendInitialPlacementDone = _session?._placed ?? {};
+    _visibility = ValueNotifier((
+      requested: widget.windowsVisible,
+      acknowledged: _session == null ? widget.windowsVisible : null,
+      status: _session == null
+          ? WindowVisibilityStatus.acknowledged
+          : WindowVisibilityStatus.pending,
+      error: null
+    ));
+    _paintWindows = widget.windowsVisible && _session == null;
     FlutterFrameTrace.attach();
     _syncRegionKeys(widget.monitors);
     if (widget.enableZenithBackend) {
@@ -215,7 +283,7 @@ class WindowManagerState extends State<WindowManager> {
   void dispose() {
     _clientCursor.dispose();
     FlutterFrameTrace.detach();
-    _mappedWindowsSubscription?.close();
+    ++_visibilityRevision;
     _monitorListSubscription?.close();
     _metadataSubscription?.close();
     for (final subs in _backendSubscriptions.values) {
@@ -227,19 +295,25 @@ class WindowManagerState extends State<WindowManager> {
       detach();
     }
     _backendFocusNodeDetachers.clear();
-    _backendContainer?.dispose();
-    _registry.dispose();
+    _session?._detach(this);
+    if (_session == null) _registry.dispose();
+    for (final node in _localFocus.values) {
+      node.dispose();
+    }
+    _active.dispose();
+    _visibility.dispose();
     super.dispose();
   }
 
   void _initZenithBackend() {
-    _backendContainer = ProviderContainer();
+    _session!._attach(this);
+    _backendContainer = _session!._container;
 
     final platformApi = _backendContainer!.read(platformApiProvider.notifier);
-    platformApi.init();
+
     unawaited(_syncWindowVisibility());
-    _metadataSubscription = _backendContainer!.listen(windowMetadataProvider,
-        (_, __) => _notifyWindowStateListeners());
+    _metadataSubscription = _backendContainer!.listen(
+        windowMetadataProvider, (_, __) => _notifyWindowStateListeners());
     unawaited(
       platformApi.requestMonitorsSnapshot().catchError((error) {
         if (error is PlatformException &&
@@ -249,28 +323,13 @@ class WindowManagerState extends State<WindowManager> {
         throw error;
       }),
     );
-    platformApi.startWindowsMaximized(false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      platformApi.startupComplete();
+      _session?._firstFrame(this);
     });
 
-    // Observe membership itself: two map events for the same ID separated by
-    // an unmap must produce two different window entries.
-    _mappedWindowsSubscription = _backendContainer!.listen(
-      mappedWindowListProvider,
-      (previous, next) {
-        final before = previous?.toSet() ?? <int>{};
-        final after = next.toSet();
-        for (final id in before.difference(after)) {
-          _removeBackendWindow(id);
-        }
-
-        for (final id in after.difference(before)) {
-          _addBackendWindow(id);
-        }
-      },
-      fireImmediately: true,
-    );
+    for (final entry in _registry.clients.values) {
+      _attachBackendListeners(entry.backendViewId!, entry);
+    }
 
     final initialMonitors = _backendContainer!.read(backendMonitorListProvider);
     _setBackendMonitors(
@@ -300,10 +359,8 @@ class WindowManagerState extends State<WindowManager> {
     });
   }
 
-  void _setBackendMonitors(
-    List<MonitorConfig> monitors,
-    {bool received = true}
-  ) {
+  void _setBackendMonitors(List<MonitorConfig> monitors,
+      {bool received = true}) {
     if (_hasBackendMonitorLayout == received &&
         _sameMonitorConfigs(_backendMonitorConfigs, monitors)) {
       return;
@@ -342,15 +399,7 @@ class WindowManagerState extends State<WindowManager> {
       return;
     }
 
-    final entry = WindowEntry(
-      title: '',
-      icon: const AssetImage('assets/cursor/grabbing.png'),
-      backendViewId: viewId,
-      content: XdgToplevelSurface(
-        key: ValueKey('toplevel_$viewId'),
-        viewId: viewId,
-      ),
-    );
+    final entry = JdwmBackendSession._clientEntry(viewId);
     final initialDecoration =
         _backendContainer!.read(xdgToplevelStatesProvider(viewId)).decoration;
     entry.chromeMode = initialDecoration == ToplevelDecoration.serverSide
@@ -394,9 +443,13 @@ class WindowManagerState extends State<WindowManager> {
       if (!mounted) {
         return;
       }
-      if (focusNode.hasFocus) {
+      if (focusNode.hasFocus && windowsVisible && !entry.minimized) {
+        _setActive(entry);
         requestFocus(entry);
+      } else if (_active.value == entry.id) {
+        _setActive(null);
       }
+      _notifyWindowStateListeners();
     }
 
     focusNode.addListener(onFocusChange);
@@ -443,6 +496,11 @@ class WindowManagerState extends State<WindowManager> {
         xdgToplevelStatesProvider(viewId).select((v) => v.visible),
         (_, next) {
           entry.minimized = !next;
+          if (!next) _focusSuccessor(entry);
+          if (next && _restoreFocus == entry.id) {
+            _restoreFocus = null;
+            requestFocus(entry);
+          }
           _notifyWindowStateListeners();
         },
         fireImmediately: true,
@@ -463,6 +521,7 @@ class WindowManagerState extends State<WindowManager> {
       _backendContainer!.listen(
         xdgToplevelStatesProvider(viewId).select((v) => v.maximized),
         (previous, next) {
+          if (previous == null && entry.maximized == next) return;
           entry.maximized = next;
           final becameMaximized = previous != true && next;
           final becameRestored = previous == true && !next;
@@ -586,7 +645,6 @@ class WindowManagerState extends State<WindowManager> {
     _notifyWindowStateListeners();
   }
 
-
   Offset _computeWindowOffset(ResizeEdge edge, Size oldSize, Size newSize) {
     final dx = newSize.width - oldSize.width;
     final dy = newSize.height - oldSize.height;
@@ -681,6 +739,18 @@ class WindowManagerState extends State<WindowManager> {
     if (targetMonitorId != null) {
       entry.monitorId = targetMonitorId;
     }
+    if (entry.backendViewId == null) {
+      final node = FocusNode();
+      _localFocus[entry.id] = node;
+      node.addListener(() {
+        if (node.hasFocus && windowsVisible && !entry.minimized) {
+          _registry.raise(entry);
+          _setActive(entry);
+        } else if (_active.value == entry.id) {
+          _setActive(null);
+        }
+      });
+    }
     _registry.register(entry);
     _notifyWindowStateListeners();
   }
@@ -705,10 +775,11 @@ class WindowManagerState extends State<WindowManager> {
       return Future.value();
     }
 
-    return _pendingClose.putIfAbsent(id, () {
+    final pending = _session!._pendingClose;
+    return pending.putIfAbsent(id, () {
       return Future<void>.sync(() => _backendApi.closeView(viewId))
           .whenComplete(() {
-        _pendingClose.remove(id);
+        pending.remove(id);
       });
     });
   }
@@ -720,13 +791,9 @@ class WindowManagerState extends State<WindowManager> {
     final viewId = entry.backendViewId;
     if (viewId == null) {
       entry.minimized = true;
+      _focusSuccessor(entry);
     } else {
       await _backendApi.changeWindowVisibility(viewId, false);
-    }
-
-    if (mounted && _registry.focusedEntry == entry && _registry.entriesByFocus.length > 1) {
-      final order = _registry.entriesByFocus;
-      requestFocus(order[order.length - 2]);
     }
   }
 
@@ -757,7 +824,8 @@ class WindowManagerState extends State<WindowManager> {
       if (!value) {
         entry.windowDock = WindowDock.normal;
         entry.windowRect = entry.restoreRectAfterMaximize ?? entry.windowRect;
-        entry.monitorId = entry.restoreMonitorIdAfterMaximize ?? entry.monitorId;
+        entry.monitorId =
+            entry.restoreMonitorIdAfterMaximize ?? entry.monitorId;
         entry.restoreRectAfterMaximize = null;
         entry.restoreMonitorIdAfterMaximize = null;
       }
@@ -773,6 +841,7 @@ class WindowManagerState extends State<WindowManager> {
 
     final entry = _registry.lookup(id);
     if (entry == null) return;
+    _restoreFocus = entry.minimized && entry.backendViewId != null ? id : null;
     await requestRestore(id);
     if (mounted) requestFocus(entry);
   }
@@ -791,51 +860,61 @@ class WindowManagerState extends State<WindowManager> {
   }
 
   void _removeEntry(WindowEntry entry) {
-    final wasFocused = _registry.focusedEntry == entry;
     _registry.remove(entry);
-
-    final next = _registry.focusedEntry;
-    if (wasFocused && next != null) requestFocus(next);
+    _focusSuccessor(entry);
+    _localFocus.remove(entry.id)?.dispose();
     _notifyWindowStateListeners();
   }
 
-  /// Unified focus path for both backend (CSD/SSD) and local windows.
-  ///
-  /// Ensures z-order focus is updated once and backend keyboard focus stays
-  /// single-owner (no two active backend windows).
-  void requestFocus(WindowEntry entry) {
-    if (!windowsVisible || _registry.lookup(entry.id) != entry) return;
-
-    final orderChanged = _registry.raise(entry);
-    if (orderChanged) FlutterFrameTrace.focusChanged();
-
-    final container = _backendContainer;
-    if (container == null) {
-      if (orderChanged) _notifyWindowStateListeners();
-      return;
-    }
-
-    final targetViewId = entry.backendViewId;
-    var keyboardChanged = false;
-    if (targetViewId != null) {
-      final target =
-          container.read(xdgToplevelStatesProvider(targetViewId)).focusNode;
-      keyboardChanged = !target.hasFocus;
-
-      // Flutter transfers focus and deactivates the old client. Explicitly
-      // unfocusing its node here can overwrite the pending transfer.
-      target.requestFocus();
-    } else {
-      for (final viewId in _registry.clients.keys) {
-        final node = container.read(xdgToplevelStatesProvider(viewId)).focusNode;
-        if (node.hasFocus) {
-          keyboardChanged = true;
-          node.unfocus();
-        }
+  void _focusSuccessor(WindowEntry lost) {
+    if (_active.value != lost.id) return;
+    _setActive(null);
+    for (final candidate in _registry.entriesByFocus.reversed) {
+      if (candidate != lost && !candidate.minimized) {
+        requestFocus(candidate);
+        break;
       }
     }
+  }
 
-    if (orderChanged || keyboardChanged) {
+  FocusNode? localFocusNode(WindowEntryId id) => _localFocus[id];
+
+  void _setActive(WindowEntry? entry) {
+    if (_active.value == entry?.id) return;
+    final oldView = _activeView;
+    final newView = entry?.backendViewId;
+    if (oldView != newView) {
+      FlutterFrameTrace.activationChanged();
+      if (oldView != null) {
+        reportWindowCommand('deactivate', _active.value!,
+            _backendApi.activateWindow(oldView, false));
+      }
+      if (newView != null) {
+        reportWindowCommand(
+            'activate', entry!.id, _backendApi.activateWindow(newView, true));
+      }
+    }
+    _activeView = newView;
+    _active.value = entry?.id;
+    _notifyWindowStateListeners();
+  }
+
+  void requestFocus(WindowEntry entry) {
+    if (!windowsVisible ||
+        entry.minimized ||
+        _registry.lookup(entry.id) != entry) {
+      return;
+    }
+    if (_restoreFocus != entry.id) _restoreFocus = null;
+    final changed = _registry.raise(entry);
+    if (changed) FlutterFrameTrace.focusChanged();
+
+    final viewId = entry.backendViewId;
+    final node = viewId == null
+        ? _localFocus[entry.id]
+        : _backendContainer?.read(xdgToplevelStatesProvider(viewId)).focusNode;
+    if (node != null && !node.hasFocus) node.requestFocus();
+    if (changed) {
       _prepareBackendMaximizeForWindow(entry);
       _notifyWindowStateListeners();
     }
@@ -847,8 +926,9 @@ class WindowManagerState extends State<WindowManager> {
       return const <ManagedWindowInfo>[];
     }
 
-    final focusedEntry = _registry.focusedEntry;
-    final focusedViewId = focusedEntry?.backendViewId;
+    final focusedViewId = _active.value == null
+        ? null
+        : _registry.lookup(_active.value!)?.backendViewId;
     final infos = <ManagedWindowInfo>[];
     for (final entry in _registry.entriesByFocus) {
       final viewId = entry.backendViewId;
@@ -877,7 +957,7 @@ class WindowManagerState extends State<WindowManager> {
         ),
       );
     }
-    
+
     return infos;
   }
 
@@ -1240,7 +1320,7 @@ class WindowManagerState extends State<WindowManager> {
 
         return UncontrolledProviderScope(
           container: _backendContainer!,
-          child: stack,
+          child: PreviewVisibility(visible: windowsVisible, child: stack),
         );
       },
     );
@@ -1290,7 +1370,6 @@ class WindowManagerState extends State<WindowManager> {
     };
     final current = {for (final monitor in monitors) monitor.id: monitor};
     for (final window in _registry.windows) {
-
       final old = previous[window.monitorId];
       final target =
           current[window.monitorId] ?? _preferredPrimaryMonitor(monitors);
