@@ -11,59 +11,63 @@ import 'window_toolbar.dart';
 class WindowEntry extends ChangeNotifier {
   final WindowEntryId id;
   final int? backendViewId;
-  String? _monitorId;
-  String _title;
-  ImageProvider _icon;
-  final Widget content;
-  WindowChromeMode _chromeMode;
   final Size minSize;
-  Rect _windowRect = Rect.zero;
-  Widget? _toolbar;
-  bool _maximized = false;
-  bool _fullscreen = false;
-  Rect? restoreRectAfterFullscreen;
-  bool _minimized = false;
-  Rect? restoreRectAfterMaximize;
-  String? restoreMonitorIdAfterMaximize;
-  Rect? restoreRectAfterDock;
-  String? restoreMonitorIdAfterDock;
-  WindowDock _windowDock = WindowDock.normal;
   final bool allowResize;
-  ResizeEdge? backendInteractiveResizeEdge;
-  double backendContentInsetTop = 0;
+  final _placement = _WindowPlacement();
+  final _WindowPresentation _presentation;
+  String _title;
+  WindowChromeMode _chromeMode;
+  bool _minimized = false;
 
-  final GlobalKey repaintBoundaryKey = GlobalKey();
+  WindowEntry({
+    String title = "",
+    required ImageProvider icon,
+    required Widget content,
+    this.backendViewId,
+    bool usesToolbar = true,
+    WindowChromeMode? chromeMode,
+    Size initialSize = const Size(600, 480),
+    this.minSize = const Size.square(100),
+    this.allowResize = true,
+  })  : id = WindowEntryId(),
+        _title = title,
+        _presentation = _WindowPresentation(content, icon),
+        _chromeMode = chromeMode ??
+            (usesToolbar
+                ? WindowChromeMode.decorated
+                : WindowChromeMode.borderless) {
+    _placement.addListener(notifyListeners);
+    windowRect = Rect.fromLTWH(
+      0,
+      0,
+      initialSize.width,
+      initialSize.height,
+    );
+    if (_chromeMode == WindowChromeMode.decorated) {
+      toolbar = const DefaultWindowToolbar();
+    }
+  }
 
-  String? get monitorId => _monitorId;
+  Widget get content => _presentation.content;
+
+  GlobalKey get repaintBoundaryKey => _presentation.repaintBoundaryKey;
+
+  String? get monitorId => _placement.monitorId;
   String get title => _title;
-  ImageProvider get icon => _icon;
+  ImageProvider get icon => _presentation.icon;
   bool get usesToolbar =>
       !fullscreen && _chromeMode == WindowChromeMode.decorated;
   WindowChromeMode get chromeMode => _chromeMode;
-  Rect get windowRect => _windowRect;
-  Widget? get toolbar => _toolbar;
-  bool get maximized => _maximized;
-  bool get fullscreen => _fullscreen;
-  set fullscreen(bool value) {
-    if (_fullscreen == value) return;
-    if (value) {
-      restoreRectAfterFullscreen = windowRect;
-    } else if (restoreRectAfterFullscreen != null) {
-      _windowRect = restoreRectAfterFullscreen!;
-      restoreRectAfterFullscreen = null;
-    }
-    _fullscreen = value;
-    notifyListeners();
-  }
+  Rect get windowRect => _placement.windowRect;
+  Widget? get toolbar => _presentation.toolbar;
+  bool get maximized => _placement.maximized;
+  bool get fullscreen => _placement.fullscreen;
+  set fullscreen(bool value) => _placement.fullscreen = value;
 
   bool get minimized => _minimized;
-  WindowDock get windowDock => _windowDock;
+  WindowDock get windowDock => _placement.windowDock;
 
-  set monitorId(String? value) {
-    if (_monitorId == value) return;
-    _monitorId = value;
-    notifyListeners();
-  }
+  set monitorId(String? value) => _placement.monitorId = value;
 
   set title(String value) {
     if (_title == value) return;
@@ -72,8 +76,8 @@ class WindowEntry extends ChangeNotifier {
   }
 
   set icon(ImageProvider value) {
-    if (_icon == value) return;
-    _icon = value;
+    if (_presentation.icon == value) return;
+    _presentation.icon = value;
     notifyListeners();
   }
 
@@ -85,35 +89,21 @@ class WindowEntry extends ChangeNotifier {
   set chromeMode(WindowChromeMode value) {
     if (_chromeMode == value) return;
     _chromeMode = value;
-    if (value == WindowChromeMode.decorated && _toolbar == null) {
-      _toolbar = const DefaultWindowToolbar();
+    if (value == WindowChromeMode.decorated && _presentation.toolbar == null) {
+      _presentation.toolbar = const DefaultWindowToolbar();
     }
     notifyListeners();
   }
 
-  set windowRect(Rect value) {
-    final aligned = Rect.fromLTRB(
-      value.left.roundToDouble(),
-      value.top.roundToDouble(),
-      value.right.roundToDouble(),
-      value.bottom.roundToDouble(),
-    );
-    if (_windowRect == aligned) return;
-    _windowRect = aligned;
-    notifyListeners();
-  }
+  set windowRect(Rect value) => _placement.windowRect = value;
 
   set toolbar(Widget? value) {
-    if (_toolbar == value) return;
-    _toolbar = value;
+    if (_presentation.toolbar == value) return;
+    _presentation.toolbar = value;
     notifyListeners();
   }
 
-  set maximized(bool value) {
-    if (_maximized == value) return;
-    _maximized = value;
-    notifyListeners();
-  }
+  set maximized(bool value) => _placement.maximized = value;
 
   set minimized(bool value) {
     if (_minimized == value) return;
@@ -121,38 +111,60 @@ class WindowEntry extends ChangeNotifier {
     notifyListeners();
   }
 
-  set windowDock(WindowDock value) {
-    if (_windowDock == value) return;
-    _windowDock = value;
-    notifyListeners();
+  set windowDock(WindowDock value) => _placement.windowDock = value;
+
+  Rect? get restoreRectAfterFullscreen => _placement.restoreRectAfterFullscreen;
+
+  set restoreRectAfterFullscreen(Rect? value) =>
+      _placement.restoreRectAfterFullscreen = value;
+
+  Rect? get restoreRectAfterMaximize => _placement.restoreRectAfterMaximize;
+
+  set restoreRectAfterMaximize(Rect? value) =>
+      _placement.restoreRectAfterMaximize = value;
+
+  String? get restoreMonitorIdAfterMaximize =>
+      _placement.restoreMonitorIdAfterMaximize;
+
+  set restoreMonitorIdAfterMaximize(String? value) =>
+      _placement.restoreMonitorIdAfterMaximize = value;
+
+  Rect? get restoreRectAfterDock => _placement.restoreRectAfterDock;
+
+  set restoreRectAfterDock(Rect? value) =>
+      _placement.restoreRectAfterDock = value;
+
+  String? get restoreMonitorIdAfterDock => _placement.restoreMonitorIdAfterDock;
+
+  set restoreMonitorIdAfterDock(String? value) =>
+      _placement.restoreMonitorIdAfterDock = value;
+
+  ResizeEdge? get backendInteractiveResizeEdge =>
+      _placement.backendInteractiveResizeEdge;
+
+  set backendInteractiveResizeEdge(ResizeEdge? value) =>
+      _placement.backendInteractiveResizeEdge = value;
+
+  double get backendContentInsetTop => _placement.backendContentInsetTop;
+
+  set backendContentInsetTop(double value) =>
+      _placement.backendContentInsetTop = value;
+
+  void addGeometryListener(VoidCallback listener) =>
+      _placement.addListener(listener);
+
+  void removeGeometryListener(VoidCallback listener) =>
+      _placement.removeListener(listener);
+
+  /// Client commits update the displayed bounds without issuing a new configure.
+  void applyObservedRect(Rect value) {
+    if (_placement.updateRect(value)) notifyListeners();
   }
 
-  WindowEntry({
-    String title = "",
-    required ImageProvider icon,
-    required this.content,
-    this.backendViewId,
-    bool usesToolbar = true,
-    WindowChromeMode? chromeMode,
-    Size initialSize = const Size(600, 480),
-    this.minSize = const Size.square(100),
-    this.allowResize = true,
-  })  : id = WindowEntryId(),
-        _title = title,
-        _icon = icon,
-        _chromeMode = chromeMode ??
-            (usesToolbar
-                ? WindowChromeMode.decorated
-                : WindowChromeMode.borderless) {
-    windowRect = Rect.fromLTWH(
-      0,
-      0,
-      initialSize.width,
-      initialSize.height,
-    );
-    if (_chromeMode == WindowChromeMode.decorated) {
-      toolbar = const DefaultWindowToolbar();
-    }
+  @override
+  void dispose() {
+    _placement.dispose();
+    super.dispose();
   }
 
   void toggleMaximize() {
@@ -168,6 +180,94 @@ class WindowEntry extends ChangeNotifier {
     );
 
     return byteData!.buffer.asUint8List();
+  }
+}
+
+class _WindowPresentation {
+  final Widget content;
+  final repaintBoundaryKey = GlobalKey();
+  ImageProvider icon;
+  Widget? toolbar;
+
+  _WindowPresentation(this.content, this.icon);
+}
+
+class _WindowPlacement extends ChangeNotifier {
+  String? _monitorId;
+  Rect _windowRect = Rect.zero;
+  bool _maximized = false;
+  bool _fullscreen = false;
+  WindowDock _windowDock = WindowDock.normal;
+  Rect? restoreRectAfterFullscreen;
+  Rect? restoreRectAfterMaximize;
+  String? restoreMonitorIdAfterMaximize;
+  Rect? restoreRectAfterDock;
+  String? restoreMonitorIdAfterDock;
+  ResizeEdge? backendInteractiveResizeEdge;
+  double _inset = 0;
+
+  double get backendContentInsetTop => _inset;
+
+  set backendContentInsetTop(double value) {
+    if (_inset == value) return;
+    _inset = value;
+    notifyListeners();
+  }
+
+  String? get monitorId => _monitorId;
+
+  set monitorId(String? value) {
+    if (_monitorId == value) return;
+    _monitorId = value;
+    notifyListeners();
+  }
+
+  Rect get windowRect => _windowRect;
+
+  set windowRect(Rect value) {
+    if (updateRect(value)) notifyListeners();
+  }
+
+  bool updateRect(Rect value) {
+    final aligned = Rect.fromLTRB(
+      value.left.roundToDouble(),
+      value.top.roundToDouble(),
+      value.right.roundToDouble(),
+      value.bottom.roundToDouble(),
+    );
+    if (_windowRect == aligned) return false;
+    _windowRect = aligned;
+    return true;
+  }
+
+  WindowDock get windowDock => _windowDock;
+
+  set windowDock(WindowDock value) {
+    if (_windowDock == value) return;
+    _windowDock = value;
+    notifyListeners();
+  }
+
+  bool get maximized => _maximized;
+
+  set maximized(bool value) {
+    if (_maximized == value) return;
+    _maximized = value;
+    notifyListeners();
+  }
+
+  bool get fullscreen => _fullscreen;
+
+  set fullscreen(bool value) {
+    if (_fullscreen == value) return;
+    if (value) {
+      restoreRectAfterFullscreen = windowRect;
+    } else if (restoreRectAfterFullscreen != null) {
+      _windowRect = restoreRectAfterFullscreen!;
+      restoreRectAfterFullscreen = null;
+    }
+    _fullscreen = value;
+    notifyListeners();
   }
 }
 

@@ -68,7 +68,7 @@ final class SubsurfaceWidgetProvider
   }
 }
 
-String _$subsurfaceWidgetHash() => r'7312d62fb19d9eda435993099748af845bdc9946';
+String _$subsurfaceWidgetHash() => r'0cddec4efd402e3e416e4b0f4f85778882ac218f';
 
 final class SubsurfaceWidgetFamily extends $Family
     with $FunctionalFamilyOverride<Subsurface, int> {
@@ -138,7 +138,7 @@ final class SubsurfaceStatesProvider
   }
 }
 
-String _$subsurfaceStatesHash() => r'3ecfc99095fef1c47231a7160b08c3c7fddf58f9';
+String _$subsurfaceStatesHash() => r'ab117c19b75fcda91ce1313bbb0d36dcca63a77d';
 
 final class SubsurfaceStatesFamily extends $Family
     with

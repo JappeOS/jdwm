@@ -1,3 +1,4 @@
+import 'package:jdwm/src/ui/common/surface_presentation.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' as riverpod;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'package:jdwm/src/window_manager.dart';
-import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/ui/common/xdg_toplevel_surface.dart';
 
 Future<GlobalKey<WindowManagerState>> mountManager(
@@ -71,7 +71,7 @@ void main() {
       await tester.tapAt(Offset(x, 56));
       await tester.pump();
       expect(manager.getManagedWindowsByFocus().last.viewId, id);
-      expect(container.read(xdgToplevelStatesProvider(id)).focusNode.hasFocus,
+      expect(container.read(surfacePresentationProvider(id)).focusNode.hasFocus,
           isTrue);
       final previousId = id == 1 ? 2 : 1;
       expect(
@@ -162,7 +162,7 @@ void main() {
       await tester.pump();
       expect(window.minimized, isFalse);
       expect(window.windowRect, original);
-      expect(container.read(xdgToplevelStatesProvider(1)).focusNode.hasFocus,
+      expect(container.read(surfacePresentationProvider(1)).focusNode.hasFocus,
           isTrue);
       expect(
           calls.any((call) =>

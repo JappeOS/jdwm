@@ -67,7 +67,7 @@ final class PopupWidgetProvider extends $FunctionalProvider<Popup, Popup, Popup>
   }
 }
 
-String _$popupWidgetHash() => r'974597f256a52508f02e0d53373fcdb1dea9faba';
+String _$popupWidgetHash() => r'2b401aca779a56e66a3f25a22324abdcd7e71023';
 
 final class PopupWidgetFamily extends $Family
     with $FunctionalFamilyOverride<Popup, int> {
@@ -137,7 +137,7 @@ final class XdgPopupStatesProvider
   }
 }
 
-String _$xdgPopupStatesHash() => r'b690f45d49da26c1b362c6e473828838435537cb';
+String _$xdgPopupStatesHash() => r'3cb8891d83db6f78432bdfc3f4f747168234ce81';
 
 final class XdgPopupStatesFamily extends $Family
     with

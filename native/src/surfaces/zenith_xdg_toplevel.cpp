@@ -196,10 +196,11 @@ void ZenithXdgToplevel::maximize(bool value) const {
 	if (xdg_toplevel->base->initialized) {
 		if (value) {
 			auto* server = ZenithServer::instance();
+			const auto target = maximize_target.value_or(server->max_window_size);
 			wlr_xdg_toplevel_set_size(
 				xdg_toplevel,
-				server->max_window_size.width,
-				server->max_window_size.height
+				target.width,
+				target.height
 			);
 		}
 		wlr_xdg_toplevel_set_maximized(xdg_toplevel, value);
@@ -235,10 +236,11 @@ void zenith_xdg_toplevel_request_maximize(wl_listener* listener, void* data) {
 	if (toplevel->base->initialized) {
 		if (toplevel->requested.maximized) {
 			auto* server = ZenithServer::instance();
+			const auto target = zenith_xdg_toplevel->maximize_target.value_or(server->max_window_size);
 			wlr_xdg_toplevel_set_size(
 				toplevel,
-				server->max_window_size.width,
-				server->max_window_size.height
+				target.width,
+				target.height
 			);
 		}
 		wlr_xdg_toplevel_set_maximized(toplevel, toplevel->requested.maximized);

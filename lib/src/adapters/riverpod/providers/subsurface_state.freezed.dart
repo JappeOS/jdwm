@@ -16,7 +16,6 @@ T _$identity<T>(T value) => value;
 mixin _$SubsurfaceState {
   Offset get position; // relative to the parent
   bool get mapped;
-  Key get widgetKey;
 
   /// Create a copy of SubsurfaceState
   /// with the given fields replaced by the non-null parameter values.
@@ -33,17 +32,15 @@ mixin _$SubsurfaceState {
             other is SubsurfaceState &&
             (identical(other.position, position) ||
                 other.position == position) &&
-            (identical(other.mapped, mapped) || other.mapped == mapped) &&
-            (identical(other.widgetKey, widgetKey) ||
-                other.widgetKey == widgetKey));
+            (identical(other.mapped, mapped) || other.mapped == mapped));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, position, mapped, widgetKey);
+  int get hashCode => Object.hash(runtimeType, position, mapped);
 
   @override
   String toString() {
-    return 'SubsurfaceState(position: $position, mapped: $mapped, widgetKey: $widgetKey)';
+    return 'SubsurfaceState(position: $position, mapped: $mapped)';
   }
 }
 
@@ -53,7 +50,7 @@ abstract mixin class $SubsurfaceStateCopyWith<$Res> {
           SubsurfaceState value, $Res Function(SubsurfaceState) _then) =
       _$SubsurfaceStateCopyWithImpl;
   @useResult
-  $Res call({Offset position, bool mapped, Key widgetKey});
+  $Res call({Offset position, bool mapped});
 }
 
 /// @nodoc
@@ -71,7 +68,6 @@ class _$SubsurfaceStateCopyWithImpl<$Res>
   $Res call({
     Object? position = null,
     Object? mapped = null,
-    Object? widgetKey = null,
   }) {
     return _then(_self.copyWith(
       position: null == position
@@ -82,10 +78,6 @@ class _$SubsurfaceStateCopyWithImpl<$Res>
           ? _self.mapped
           : mapped // ignore: cast_nullable_to_non_nullable
               as bool,
-      widgetKey: null == widgetKey
-          ? _self.widgetKey
-          : widgetKey // ignore: cast_nullable_to_non_nullable
-              as Key,
     ));
   }
 }
@@ -183,13 +175,13 @@ extension SubsurfaceStatePatterns on SubsurfaceState {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>(
-    TResult Function(Offset position, bool mapped, Key widgetKey)? $default, {
+    TResult Function(Offset position, bool mapped)? $default, {
     required TResult orElse(),
   }) {
     final _that = this;
     switch (_that) {
       case _SubsurfaceState() when $default != null:
-        return $default(_that.position, _that.mapped, _that.widgetKey);
+        return $default(_that.position, _that.mapped);
       case _:
         return orElse();
     }
@@ -210,12 +202,12 @@ extension SubsurfaceStatePatterns on SubsurfaceState {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>(
-    TResult Function(Offset position, bool mapped, Key widgetKey) $default,
+    TResult Function(Offset position, bool mapped) $default,
   ) {
     final _that = this;
     switch (_that) {
       case _SubsurfaceState():
-        return $default(_that.position, _that.mapped, _that.widgetKey);
+        return $default(_that.position, _that.mapped);
       case _:
         throw StateError('Unexpected subclass');
     }
@@ -235,12 +227,12 @@ extension SubsurfaceStatePatterns on SubsurfaceState {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>(
-    TResult? Function(Offset position, bool mapped, Key widgetKey)? $default,
+    TResult? Function(Offset position, bool mapped)? $default,
   ) {
     final _that = this;
     switch (_that) {
       case _SubsurfaceState() when $default != null:
-        return $default(_that.position, _that.mapped, _that.widgetKey);
+        return $default(_that.position, _that.mapped);
       case _:
         return null;
     }
@@ -250,16 +242,13 @@ extension SubsurfaceStatePatterns on SubsurfaceState {
 /// @nodoc
 
 class _SubsurfaceState implements SubsurfaceState {
-  const _SubsurfaceState(
-      {required this.position, required this.mapped, required this.widgetKey});
+  const _SubsurfaceState({required this.position, required this.mapped});
 
   @override
   final Offset position;
 // relative to the parent
   @override
   final bool mapped;
-  @override
-  final Key widgetKey;
 
   /// Create a copy of SubsurfaceState
   /// with the given fields replaced by the non-null parameter values.
@@ -276,17 +265,15 @@ class _SubsurfaceState implements SubsurfaceState {
             other is _SubsurfaceState &&
             (identical(other.position, position) ||
                 other.position == position) &&
-            (identical(other.mapped, mapped) || other.mapped == mapped) &&
-            (identical(other.widgetKey, widgetKey) ||
-                other.widgetKey == widgetKey));
+            (identical(other.mapped, mapped) || other.mapped == mapped));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, position, mapped, widgetKey);
+  int get hashCode => Object.hash(runtimeType, position, mapped);
 
   @override
   String toString() {
-    return 'SubsurfaceState(position: $position, mapped: $mapped, widgetKey: $widgetKey)';
+    return 'SubsurfaceState(position: $position, mapped: $mapped)';
   }
 }
 
@@ -298,7 +285,7 @@ abstract mixin class _$SubsurfaceStateCopyWith<$Res>
       __$SubsurfaceStateCopyWithImpl;
   @override
   @useResult
-  $Res call({Offset position, bool mapped, Key widgetKey});
+  $Res call({Offset position, bool mapped});
 }
 
 /// @nodoc
@@ -316,7 +303,6 @@ class __$SubsurfaceStateCopyWithImpl<$Res>
   $Res call({
     Object? position = null,
     Object? mapped = null,
-    Object? widgetKey = null,
   }) {
     return _then(_SubsurfaceState(
       position: null == position
@@ -327,10 +313,6 @@ class __$SubsurfaceStateCopyWithImpl<$Res>
           ? _self.mapped
           : mapped // ignore: cast_nullable_to_non_nullable
               as bool,
-      widgetKey: null == widgetKey
-          ? _self.widgetKey
-          : widgetKey // ignore: cast_nullable_to_non_nullable
-              as Key,
     ));
   }
 }

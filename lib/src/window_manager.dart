@@ -1,3 +1,4 @@
+import 'package:jdwm/src/ui/common/surface_presentation.dart';
 import 'dart:async';
 
 import 'dart:math' as math;
@@ -26,6 +27,7 @@ import 'window_hierarchy.dart';
 import 'window_registry.dart';
 
 part 'backend_session.dart';
+part 'window_geometry.dart';
 
 @immutable
 class ManagedWindowInfo {
@@ -115,10 +117,9 @@ class WindowManagerState extends State<WindowManager> {
   final Map<String, GlobalKey> _regionKeys = {};
   final Map<int, List<ProviderSubscription>> _backendSubscriptions = {};
   final Map<int, VoidCallback> _backendFocusNodeDetachers = {};
-  final Map<int, Rect> _lastRequestedBackendGeometries = {};
-  late final Set<int> _backendInitialPlacementDone;
+  late final _WindowGeometry _geometry;
   final Set<VoidCallback> _windowStateListeners = <VoidCallback>{};
-  List<MonitorConfig> _effectiveMonitors = const [];
+  List<MonitorConfig> get _effectiveMonitors => _geometry.monitors;
 
   final _clientCursor = ValueNotifier<Widget?>(null);
   ProviderContainer? _backendContainer;
@@ -127,8 +128,9 @@ class WindowManagerState extends State<WindowManager> {
   ProviderSubscription? _metadataSubscription;
   List<MonitorConfig> _backendMonitorConfigs = const [];
   bool _hasBackendMonitorLayout = false;
-  List<MonitorConfig> _placementMonitorConfigs = const [];
+
   bool? _cursorVisible;
+  List<MonitorConfig>? _pendingLayout;
 
   final _localFocus = <WindowEntryId, FocusNode>{};
   WindowEntryId? _restoreFocus;
@@ -150,6 +152,7 @@ class WindowManagerState extends State<WindowManager> {
     final revision = ++_visibilityRevision;
     final visible = widget.windowsVisible;
     if (!visible) {
+      _geometry.cancelResizes();
       _restoreFocus = null;
       endClientCursor();
       _setActive(null);
@@ -223,13 +226,6 @@ class WindowManagerState extends State<WindowManager> {
     return fallback;
   }
 
-  double _backendClientInsetTopFor(WindowEntry entry) {
-    if (!entry.usesToolbar) {
-      return 0;
-    }
-    return entry.backendContentInsetTop;
-  }
-
   void addWindowStateListener(VoidCallback listener) {
     _windowStateListeners.add(listener);
   }
@@ -251,7 +247,7 @@ class WindowManagerState extends State<WindowManager> {
         ? widget.session ?? JdwmBackendSession.shared
         : null;
     _registry = _session?._registry ?? WindowRegistry();
-    _backendInitialPlacementDone = _session?._placed ?? {};
+    _geometry = _session?._geometry ?? _WindowGeometry(_registry, null);
     _visibility = ValueNotifier((
       requested: widget.windowsVisible,
       acknowledged: _session == null ? widget.windowsVisible : null,
@@ -262,7 +258,7 @@ class WindowManagerState extends State<WindowManager> {
     ));
     _paintWindows = widget.windowsVisible && _session == null;
     FlutterFrameTrace.attach();
-    _syncRegionKeys(widget.monitors);
+    _syncRegionKeys(_geometry.monitors);
     if (widget.enableZenithBackend) {
       _initZenithBackend();
     }
@@ -273,9 +269,6 @@ class WindowManagerState extends State<WindowManager> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.windowsVisible != widget.windowsVisible) {
       unawaited(_syncWindowVisibility());
-    }
-    if (oldWidget.monitors != widget.monitors) {
-      _syncRegionKeys(widget.monitors);
     }
   }
 
@@ -328,7 +321,10 @@ class WindowManagerState extends State<WindowManager> {
     });
 
     for (final entry in _registry.clients.values) {
+      _geometry.bind(entry);
       _attachBackendListeners(entry.backendViewId!, entry);
+      _geometry.place(entry);
+      _geometry.publishMaximize(entry);
     }
 
     final initialMonitors = _backendContainer!.read(backendMonitorListProvider);
@@ -415,6 +411,8 @@ class WindowManagerState extends State<WindowManager> {
     requestFocus(entry);
 
     _attachBackendListeners(viewId, entry);
+    _geometry.place(entry);
+    _geometry.publishMaximize(entry);
   }
 
   void _removeBackendWindow(int viewId) {
@@ -430,15 +428,14 @@ class WindowManagerState extends State<WindowManager> {
 
     final detachFocus = _backendFocusNodeDetachers.remove(viewId);
     detachFocus?.call();
-    _lastRequestedBackendGeometries.remove(viewId);
-    _backendInitialPlacementDone.remove(viewId);
+    _geometry.remove(entry);
     _removeEntry(entry);
   }
 
   void _attachBackendListeners(int viewId, WindowEntry entry) {
     final subs = <ProviderSubscription>[];
     final focusNode =
-        _backendContainer!.read(xdgToplevelStatesProvider(viewId)).focusNode;
+        _backendContainer!.read(surfacePresentationProvider(viewId)).focusNode;
     void onFocusChange() {
       if (!mounted) {
         return;
@@ -513,7 +510,7 @@ class WindowManagerState extends State<WindowManager> {
       if (entry.fullscreen == next) return;
       entry.fullscreen = next;
       if (next) requestFocus(entry);
-      syncBackendWindowGeometry(entry, force: true);
+      syncBackendWindowGeometry(entry);
       _notifyWindowStateListeners();
     }, fireImmediately: true));
 
@@ -528,14 +525,14 @@ class WindowManagerState extends State<WindowManager> {
           if (becameMaximized) {
             entry.restoreRectAfterMaximize = entry.windowRect;
             entry.restoreMonitorIdAfterMaximize = entry.monitorId;
-            _prepareBackendMaximizeForWindow(entry);
+            _geometry.publishMaximize(entry);
             _syncBackendManagedWindowSizes();
           } else if (becameRestored) {
             entry.windowDock = WindowDock.normal;
             final restoreRect = entry.restoreRectAfterMaximize;
             if (restoreRect != null) {
               entry.windowRect = restoreRect;
-              syncBackendWindowGeometry(entry, force: true);
+              syncBackendWindowGeometry(entry);
               entry.restoreRectAfterMaximize = null;
             }
             final restoreMonitorId = entry.restoreMonitorIdAfterMaximize;
@@ -560,7 +557,7 @@ class WindowManagerState extends State<WindowManager> {
           entry.chromeMode = next == ToplevelDecoration.serverSide
               ? WindowChromeMode.decorated
               : WindowChromeMode.borderless;
-          if (!entry.usesToolbar) {
+          if (entry.chromeMode == WindowChromeMode.borderless) {
             entry.backendContentInsetTop = 0;
           }
           _updateBackendWindowSizeFromState(viewId, entry);
@@ -572,12 +569,11 @@ class WindowManagerState extends State<WindowManager> {
 
     subs.add(_backendContainer!.listen(
       managedSurfaceRectProvider(viewId),
-      (previous, next) => _applyBackendWindowSizeUpdate(
-        viewId,
-        entry,
-        previousSize: previous?.size,
-        nextSize: next.size,
-      ),
+      (previous, next) {
+        _geometry.observe(entry,
+            previousSize: previous?.size, nextSize: next.size);
+        _notifyWindowStateListeners();
+      },
       fireImmediately: true,
     ));
 
@@ -592,77 +588,16 @@ class WindowManagerState extends State<WindowManager> {
     }
 
     final current = entry.windowRect;
-    entry.windowRect = Rect.fromLTWH(
+    entry.applyObservedRect(Rect.fromLTWH(
       current.left,
       current.top,
       viewportRect.width,
       viewportRect.height,
-    );
+    ));
   }
 
   Rect _backendViewportRectForEntry(int viewId) =>
       _backendContainer?.read(managedSurfaceRectProvider(viewId)) ?? Rect.zero;
-
-  void _applyBackendWindowSizeUpdate(
-    int viewId,
-    WindowEntry entry, {
-    required Size? previousSize,
-    required Size nextSize,
-  }) {
-    if (nextSize.isEmpty) {
-      return;
-    }
-    final current = entry.windowRect;
-    var left = current.left;
-    var top = current.top;
-
-    final edge = entry.backendInteractiveResizeEdge;
-    if (edge != null && previousSize != null && !previousSize.isEmpty) {
-      final offset = _computeWindowOffset(edge, previousSize, nextSize);
-      left += offset.dx;
-      top += offset.dy;
-    }
-
-    final nextRect = Rect.fromLTWH(
-      left,
-      top,
-      nextSize.width,
-      nextSize.height,
-    );
-    if (!_backendInitialPlacementDone.contains(viewId)) {
-      final placed =
-          _applyInitialBackendWindowPlacement(entry, size: nextRect.size);
-      if (placed) {
-        _backendInitialPlacementDone.add(viewId);
-        syncBackendWindowGeometry(entry, force: true);
-        return;
-      }
-    }
-    // Keep initial spawn placement constrained to monitor bounds, but
-    // do not continuously clamp subsequent backend geometry updates.
-    // Continuous clamping breaks cross-monitor interactive resize/move.
-    if (!entry.fullscreen) entry.windowRect = nextRect;
-    _notifyWindowStateListeners();
-  }
-
-  Offset _computeWindowOffset(ResizeEdge edge, Size oldSize, Size newSize) {
-    final dx = newSize.width - oldSize.width;
-    final dy = newSize.height - oldSize.height;
-    switch (edge) {
-      case ResizeEdge.topLeft:
-        return Offset(-dx, -dy);
-      case ResizeEdge.top:
-      case ResizeEdge.topRight:
-        return Offset(0, -dy);
-      case ResizeEdge.left:
-      case ResizeEdge.bottomLeft:
-        return Offset(-dx, 0);
-      case ResizeEdge.right:
-      case ResizeEdge.bottomRight:
-      case ResizeEdge.bottom:
-        return Offset.zero;
-    }
-  }
 
   /// Returns the [MonitorConfig] whose bounds contain [position], or null.
   MonitorConfig? getMonitorAtPosition(Offset position) {
@@ -735,7 +670,9 @@ class WindowManagerState extends State<WindowManager> {
 
     final monitors = _monitorsForPlacement();
     final targetMonitorId = monitorId ??
-        (monitors.isNotEmpty ? _preferredPrimaryMonitor(monitors).id : null);
+        (monitors.isNotEmpty
+            ? _geometry._preferredPrimaryMonitor(monitors).id
+            : null);
     if (targetMonitorId != null) {
       entry.monitorId = targetMonitorId;
     }
@@ -752,6 +689,7 @@ class WindowManagerState extends State<WindowManager> {
       });
     }
     _registry.register(entry);
+    _geometry.bind(entry);
     _notifyWindowStateListeners();
   }
 
@@ -912,10 +850,12 @@ class WindowManagerState extends State<WindowManager> {
     final viewId = entry.backendViewId;
     final node = viewId == null
         ? _localFocus[entry.id]
-        : _backendContainer?.read(xdgToplevelStatesProvider(viewId)).focusNode;
+        : _backendContainer
+            ?.read(surfacePresentationProvider(viewId))
+            .focusNode;
     if (node != null && !node.hasFocus) node.requestFocus();
     if (changed) {
-      _prepareBackendMaximizeForWindow(entry);
+      _geometry.publishMaximize(entry);
       _notifyWindowStateListeners();
     }
   }
@@ -962,133 +902,72 @@ class WindowManagerState extends State<WindowManager> {
   }
 
   void prepareBackendMaximizeForWindow(WindowEntry entry) {
-    _prepareBackendMaximizeForWindow(entry);
+    _geometry.publishMaximize(entry);
   }
 
-  MonitorConfig? _monitorForEntry(WindowEntry entry) {
-    final monitors = _monitorsForPlacement();
-    if (monitors.isEmpty) {
-      return null;
-    }
-    final id = entry.monitorId;
-    if (id != null) {
-      for (final monitor in monitors) {
-        if (monitor.id == id) {
-          return monitor;
-        }
-      }
-    }
-    return _preferredPrimaryMonitor(monitors);
-  }
+  Rect targetRectForWindow(WindowEntry entry) =>
+      _geometry.targetRectForWindow(entry);
 
-  Rect targetRectForWindow(WindowEntry entry) {
-    final monitor = _monitorForEntry(entry);
-    if (monitor == null) {
-      return entry.windowRect;
-    }
+  Rect frameRectForWindow(WindowEntry entry) =>
+      _geometry.frameRectForWindow(entry);
 
-    if (entry.fullscreen) return monitor.bounds;
-    final usable = monitor.usableBounds;
-    if (entry.maximized) {
-      return usable;
-    }
-
-    switch (entry.windowDock) {
-      case WindowDock.topLeft:
-        return Rect.fromLTWH(
-            usable.left, usable.top, usable.width / 2, usable.height / 2);
-      case WindowDock.top:
-        return Rect.fromLTWH(
-            usable.left, usable.top, usable.width, usable.height / 2);
-      case WindowDock.topRight:
-        return Rect.fromLTWH(usable.left + usable.width / 2, usable.top,
-            usable.width / 2, usable.height / 2);
-      case WindowDock.left:
-        return Rect.fromLTWH(
-            usable.left, usable.top, usable.width / 2, usable.height);
-      case WindowDock.right:
-        return Rect.fromLTWH(usable.left + usable.width / 2, usable.top,
-            usable.width / 2, usable.height);
-      case WindowDock.bottomLeft:
-        return Rect.fromLTWH(usable.left, usable.top + usable.height / 2,
-            usable.width / 2, usable.height / 2);
-      case WindowDock.bottom:
-        return Rect.fromLTWH(usable.left, usable.top + usable.height / 2,
-            usable.width, usable.height / 2);
-      case WindowDock.bottomRight:
-        return Rect.fromLTWH(
-          usable.left + usable.width / 2,
-          usable.top + usable.height / 2,
-          usable.width / 2,
-          usable.height / 2,
-        );
-      case WindowDock.normal:
-        return Rect.fromLTWH(
-          entry.windowRect.left,
-          math.max(usable.top, entry.windowRect.top),
-          math.max(entry.minSize.width, entry.windowRect.width),
-          math.max(entry.minSize.height, entry.windowRect.height),
-        );
-    }
-  }
-
-  Future<void> _prepareBackendMaximizeForWindow(WindowEntry entry) async {
-    final backendViewId = entry.backendViewId;
-    final container = _backendContainer;
-    if (backendViewId == null || container == null) {
-      return;
-    }
-    final monitor = _monitorForEntry(entry);
-    if (monitor == null) {
-      return;
-    }
-    final usable = monitor.usableBounds.size;
-    final clientInsetTop = _backendClientInsetTopFor(entry);
-    final clientHeight = math.max(
-      entry.minSize.height,
-      usable.height - clientInsetTop,
-    );
-    await container.read(platformApiProvider.notifier).maximizedWindowSize(
-          usable.width.round(),
-          clientHeight.round(),
-        );
-  }
+  Future<void> _prepareBackendMaximizeForWindow(WindowEntry entry) =>
+      _geometry.prepareMaximize(entry);
 
   void syncBackendWindowGeometry(WindowEntry entry, {bool force = false}) {
-    final backendViewId = entry.backendViewId;
-    final container = _backendContainer;
-    if (backendViewId == null || container == null) {
+    _geometry.publishMaximize(entry);
+    _geometry.syncBackendWindowGeometry(entry, force: force);
+  }
+
+  Offset moveWindow(WindowEntry entry, Offset delta, Offset position,
+      Offset? previousOrigin) {
+    final monitor = getMonitorAtPosition(position);
+    if (monitor != null) entry.monitorId = monitor.id;
+    setClientCursor(SystemMouseCursors.grabbing, position);
+    final restore = entry.maximized && previousOrigin == null;
+    final origin = _geometry.move(entry, delta, position, previousOrigin);
+    if (restore) {
+      reportWindowCommand(
+          'unmaximize', entry.id, requestMaximized(entry.id, false));
+    }
+    return origin;
+  }
+
+  void finishWindowMove(WindowEntry entry, Offset position) {
+    endClientCursor();
+    final monitor = getMonitorById(entry.monitorId ?? '');
+    if (monitor == null) return;
+    final region = getRegionKey(monitor.id)?.currentContext?.findRenderObject()
+        as RenderBox?;
+    if (region == null) return;
+    if (_geometry.dockAt(entry, region.globalToLocal(position), monitor)) {
+      reportWindowCommand(
+          'maximize', entry.id, requestMaximized(entry.id, true));
+    }
+  }
+
+  void resizeFromDrag(
+      WindowEntry entry, Rect start, Offset delta, ResizeEdge edge) {
+    final target = _geometry.resizeBounds(start, entry.minSize, delta, edge);
+    if (entry.backendViewId == null) {
+      entry.windowRect = target;
+    } else {
+      resizeClient(entry, target.size, edge);
+    }
+  }
+
+  void resizeClient(WindowEntry entry, Size size, ResizeEdge edge) {
+    if (!windowsVisible ||
+        entry.fullscreen ||
+        entry.backendViewId == null ||
+        _registry.lookup(entry.id) != entry) {
       return;
     }
-    final target = targetRectForWindow(entry);
-    final clientInsetTop = _backendClientInsetTopFor(entry);
-    var clientHeight = target.height;
-    // In maximized/docked states, target rect represents outer frame bounds.
-    // Convert to backend client content geometry by subtracting SSD headerbar.
-    if (clientInsetTop > 0 &&
-        (entry.maximized || entry.windowDock != WindowDock.normal)) {
-      clientHeight = math.max(
-        entry.minSize.height,
-        target.height - clientInsetTop,
-      );
-    }
-    final desiredGeometry = Rect.fromLTWH(
-      target.left.roundToDouble(),
-      (target.top + clientInsetTop).roundToDouble(),
-      target.width.roundToDouble(),
-      clientHeight.roundToDouble(),
-    );
-    final lastSent = _lastRequestedBackendGeometries[backendViewId];
-    if (!force && lastSent != null && lastSent == desiredGeometry) {
-      return;
-    }
-    container.read(xdgToplevelStatesProvider(backendViewId).notifier).resize(
-          desiredGeometry.width.round(),
-          desiredGeometry.height.round(),
-          x: desiredGeometry.left,
-          y: desiredGeometry.top,
-        );
-    _lastRequestedBackendGeometries[backendViewId] = desiredGeometry;
+    _geometry.resizeClient(entry, size, edge);
+  }
+
+  void finishClientResize(WindowEntry entry, {required bool cancel}) {
+    _geometry.finishResize(entry, cancel: cancel);
   }
 
   void _syncBackendManagedWindowSizes() {
@@ -1118,115 +997,23 @@ class WindowManagerState extends State<WindowManager> {
     return const [];
   }
 
-  MonitorConfig _preferredPrimaryMonitor(List<MonitorConfig> monitors) {
-    for (final monitor in monitors) {
-      if (monitor.isPrimary) {
-        return monitor;
-      }
-    }
-    return monitors.first;
-  }
-
-  MonitorConfig? _focusedMonitor(List<MonitorConfig> monitors) {
-    final focused = _registry.focusedEntry;
-    if (focused == null) {
-      return null;
-    }
-    final focusedMonitorId = focused.monitorId;
-    if (focusedMonitorId == null) {
-      return null;
-    }
-    for (final monitor in monitors) {
-      if (monitor.id == focusedMonitorId) {
-        return monitor;
-      }
-    }
-    return null;
-  }
-
-  Rect _clampRectToMonitorUsableBounds(WindowEntry entry, Rect rect) {
-    final monitor = _monitorForEntry(entry);
-    if (monitor == null) {
-      return rect;
-    }
-    final usable = monitor.usableBounds;
-    if (usable.width <= 0 || usable.height <= 0) {
-      return rect;
-    }
-
-    final maxLeft = math.max(usable.left, usable.right - rect.width);
-    final maxTop = math.max(usable.top, usable.bottom - rect.height);
-    final clampedLeft = rect.left.clamp(usable.left, maxLeft).toDouble();
-    final clampedTop = rect.top.clamp(usable.top, maxTop).toDouble();
-    return Rect.fromLTWH(
-      clampedLeft,
-      clampedTop,
-      rect.width,
-      rect.height,
-    );
-  }
-
-  bool _applyInitialBackendWindowPlacement(WindowEntry entry, {Size? size}) {
-    final monitors = _monitorsForPlacement();
-    if (monitors.isEmpty) {
-      return false;
-    }
-
-    var selectedMonitor =
-        entry.monitorId != null ? getMonitorById(entry.monitorId!) : null;
-    selectedMonitor ??= _focusedMonitor(monitors);
-    selectedMonitor ??= _preferredPrimaryMonitor(monitors);
-    entry.monitorId = selectedMonitor.id;
-
-    final windowSize = size ?? entry.windowRect.size;
-    final usable = selectedMonitor.usableBounds;
-    final windowsOnMonitor = getWindowsOnMonitor(selectedMonitor.id)
-        .where((window) => window.id != entry.id)
-        .length;
-
-    Rect preferredRect;
-    if (windowsOnMonitor == 0) {
-      preferredRect = Rect.fromLTWH(
-        usable.left + ((usable.width - windowSize.width) / 2),
-        usable.top + ((usable.height - windowSize.height) / 2),
-        windowSize.width,
-        windowSize.height,
-      );
-    } else {
-      const cascadeX = 28.0;
-      const cascadeY = 24.0;
-      final cascadeStep = (windowsOnMonitor - 1) % 10;
-      preferredRect = Rect.fromLTWH(
-        usable.left + cascadeX * (cascadeStep + 1),
-        usable.top + cascadeY * (cascadeStep + 1),
-        windowSize.width,
-        windowSize.height,
-      );
-    }
-
-    entry.windowRect = _clampRectToMonitorUsableBounds(entry, preferredRect);
-    return true;
-  }
-
-  void _applyPendingInitialBackendWindowPlacements() {
-    if (_backendContainer == null) {
+  void _reportLayout(List<MonitorConfig> monitors) {
+    if (_sameMonitorConfigs(_pendingLayout ?? _geometry.monitors, monitors)) {
       return;
     }
-    for (final backendEntry in _registry.clients.entries) {
-      final viewId = backendEntry.key;
-      if (_backendInitialPlacementDone.contains(viewId)) {
-        continue;
-      }
-      final viewportRect = _backendViewportRectForEntry(viewId);
-      final placed = _applyInitialBackendWindowPlacement(
-        backendEntry.value,
-        size: viewportRect.size.isEmpty ? null : viewportRect.size,
-      );
-      if (placed) {
-        _backendInitialPlacementDone.add(viewId);
-        syncBackendWindowGeometry(backendEntry.value, force: true);
-      }
-    }
+    final scheduled = _pendingLayout != null;
+    _pendingLayout = List.of(monitors);
+    if (scheduled) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final next = _pendingLayout!;
+      _pendingLayout = null;
+      if (_sameMonitorConfigs(_geometry.monitors, next)) return;
+      setState(() {
+        _syncRegionKeys(next);
+        _geometry.applyLayout(next);
+      });
+    });
   }
 
   @override
@@ -1234,11 +1021,7 @@ class WindowManagerState extends State<WindowManager> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final monitors = _resolveMonitors(constraints);
-        _effectiveMonitors = monitors;
-        _syncRegionKeys(monitors);
-        _reconcileWindowMonitorAssignments(monitors);
-        _applyPendingInitialBackendWindowPlacements();
-        _syncBackendManagedWindowSizes();
+        _reportLayout(monitors);
 
         final stack = Stack(
           children: [
@@ -1263,7 +1046,7 @@ class WindowManagerState extends State<WindowManager> {
                 top: monitor.bounds.top,
                 child: MonitorRegion(
                   config: monitor,
-                  regionKey: _regionKeys[monitor.id]!,
+                  regionKey: _regionKeys.putIfAbsent(monitor.id, GlobalKey.new),
                   child: const SizedBox.shrink(),
                 ),
               ),
@@ -1359,51 +1142,6 @@ class WindowManagerState extends State<WindowManager> {
     for (final monitor in monitors) {
       _regionKeys.putIfAbsent(monitor.id, GlobalKey.new);
     }
-  }
-
-  void _reconcileWindowMonitorAssignments(List<MonitorConfig> monitors) {
-    if (monitors.isEmpty) {
-      return;
-    }
-    final previous = {
-      for (final monitor in _placementMonitorConfigs) monitor.id: monitor
-    };
-    final current = {for (final monitor in monitors) monitor.id: monitor};
-    for (final window in _registry.windows) {
-      final old = previous[window.monitorId];
-      final target =
-          current[window.monitorId] ?? _preferredPrimaryMonitor(monitors);
-      final moved = window.monitorId != target.id ||
-          (old != null &&
-              (old.bounds != target.bounds || old.margin != target.margin));
-      window.monitorId = target.id;
-
-      if (!moved) continue;
-
-      final delta = target.bounds.topLeft -
-          (old?.bounds.topLeft ?? target.bounds.topLeft);
-      Rect relocate(Rect rect) =>
-          _clampRectToMonitorUsableBounds(window, rect.shift(delta));
-      window.windowRect = relocate(window.windowRect);
-
-      if (window.restoreRectAfterFullscreen != null) {
-        window.restoreRectAfterFullscreen =
-            relocate(window.restoreRectAfterFullscreen!);
-      }
-
-      if (window.restoreRectAfterMaximize != null) {
-        window.restoreRectAfterMaximize =
-            relocate(window.restoreRectAfterMaximize!);
-        window.restoreMonitorIdAfterMaximize = target.id;
-      }
-
-      if (window.restoreRectAfterDock != null) {
-        window.restoreRectAfterDock = relocate(window.restoreRectAfterDock!);
-      }
-
-      syncBackendWindowGeometry(window, force: true);
-    }
-    _placementMonitorConfigs = List.of(monitors);
   }
 }
 

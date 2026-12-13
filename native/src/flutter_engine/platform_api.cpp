@@ -627,11 +627,20 @@ void maximized_window_size(ZenithServer* server, const flutter::MethodCall<>& ca
 	ASSERT(width >= 0, "width must be >= 0");
 	ASSERT(height >= 0, "height must be >= 0");
 
-	server->callable_queue.enqueue([server, width, height] {
-		server->max_window_size = Size{
-			  .width = static_cast<uint32_t>(width),
-			  .height = static_cast<uint32_t>(height),
-		};
+	const Size target{static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
+	auto id = args.find(flutter::EncodableValue("view_id"));
+	std::optional<size_t> view_id;
+	if (id != args.end())
+		view_id = id->second.LongValue();
+
+	server->callable_queue.enqueue([server, view_id, target] {
+		if (!view_id) {
+			server->max_window_size = target;
+			return;
+		}
+		auto it = server->toplevels.find(*view_id);
+		if (it != server->toplevels.end())
+			it->second->maximize_target = target;
 	});
 
 	result->Success();

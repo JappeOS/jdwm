@@ -5,7 +5,8 @@ class JdwmBackendSession {
   static JdwmBackendSession? _shared;
   final _container = ProviderContainer();
   final _registry = WindowRegistry();
-  final _placed = <int>{};
+  late final _geometry =
+      _WindowGeometry(_registry, _container.read(platformApiProvider.notifier));
   final _pendingClose = <WindowEntryId, Future<void>>{};
   WindowManagerState? _manager;
   bool _started = false;
@@ -25,7 +26,7 @@ class JdwmBackendSession {
       for (final id in before.difference(after)) {
         final entry = _registry.clients[id];
         if (entry == null) continue;
-        _placed.remove(id);
+        _geometry.remove(entry);
         if (_manager case final manager?) {
           manager._removeBackendWindow(id);
         } else {
@@ -52,6 +53,9 @@ class JdwmBackendSession {
     }
     _disposed = true;
     if (identical(_shared, this)) _shared = null;
+    for (final entry in _registry.windows) {
+      _geometry.remove(entry);
+    }
     _container.dispose();
     _registry.dispose();
   }
@@ -72,6 +76,7 @@ class JdwmBackendSession {
   void _detach(WindowManagerState manager) {
     if (!identical(_manager, manager)) return;
     _manager = null;
+    _geometry.cancelResizes();
     for (final entry
         in _registry.windows.where((e) => e.backendViewId == null)) {
       _registry.remove(entry);

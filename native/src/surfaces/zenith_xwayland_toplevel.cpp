@@ -230,13 +230,14 @@ void ZenithXwaylandToplevel::maximize(bool value) const {
 		return;
 	}
 	auto* server = ZenithServer::instance();
+	const auto target = maximize_target.value_or(server->max_window_size);
 	if (value) {
 		wlr_xwayland_surface_configure(
 			xwayland_surface,
 			managed_x_for(this),
 			managed_y_for(this),
-			server->max_window_size.width,
-			server->max_window_size.height
+			target.width,
+			target.height
 		);
 	}
 	wlr_xwayland_surface_set_maximized(xwayland_surface, value, value);

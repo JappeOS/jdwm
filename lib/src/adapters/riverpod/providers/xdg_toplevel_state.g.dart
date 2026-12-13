@@ -73,7 +73,7 @@ final class XdgToplevelSurfaceWidgetProvider extends $FunctionalProvider<
 }
 
 String _$xdgToplevelSurfaceWidgetHash() =>
-    r'c86a8eabed2792f4f9d5eadfbd1f57927cc8d590';
+    r'4da76112ff371b98836c893a5085d7c678cc3223';
 
 final class XdgToplevelSurfaceWidgetFamily extends $Family
     with $FunctionalFamilyOverride<XdgToplevelSurface, int> {
@@ -144,7 +144,7 @@ final class XdgToplevelStatesProvider
   }
 }
 
-String _$xdgToplevelStatesHash() => r'8ca6f678b23309e48baf330aeee39659d2f02325';
+String _$xdgToplevelStatesHash() => r'ef6a77111b62e08dd543e02bb52d8da202254e9c';
 
 final class XdgToplevelStatesFamily extends $Family
     with

@@ -1,3 +1,4 @@
+import 'package:jdwm/src/ui/common/surface_presentation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/scheduler.dart' show TickerCanceled;
@@ -25,8 +26,8 @@ class Popup extends StatelessWidget {
 
           if (!hasSize) return const SizedBox.shrink();
 
-          Key key = ref.watch(
-              xdgPopupStatesProvider(viewId).select((v) => v.animationsKey));
+          Key key =
+              ref.watch(surfacePresentationProvider(viewId)).animationsKey;
           return _Animations(
             viewId: viewId,
             key: key,
@@ -57,8 +58,7 @@ class _Positioner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final popup = ref.watch(xdgPopupStatesProvider(viewId));
     final parent = popup.parentViewId;
-    final link =
-        ref.watch(surfaceStatesProvider(parent).select((s) => s.popupAnchor));
+    final link = ref.watch(surfacePresentationProvider(parent)).popupAnchor;
     final parentOrigin = ref.watch(xdgSurfaceStatesProvider(parent)
         .select((s) => s.visibleBounds.topLeft));
     final origin = ref.watch(xdgSurfaceStatesProvider(viewId)
@@ -102,7 +102,7 @@ class AnimationsState extends ConsumerState<_Animations>
       if (closing) {
         final owner = ref.read(xdgPopupStatesProvider(widget.viewId).notifier);
         final finish = owner.closeCompletion();
-        
+
         try {
           await _controller.reverse().orCancel;
         } on TickerCanceled {

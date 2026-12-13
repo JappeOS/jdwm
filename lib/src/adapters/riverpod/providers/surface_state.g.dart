@@ -68,7 +68,7 @@ final class SurfaceWidgetProvider
   }
 }
 
-String _$surfaceWidgetHash() => r'6c9354fd672aea4c523ca552352cb13a20cccd2f';
+String _$surfaceWidgetHash() => r'fbd394edc5ff772c727e2379f0871760009deb9a';
 
 final class SurfaceWidgetFamily extends $Family
     with $FunctionalFamilyOverride<Surface, int> {
@@ -138,7 +138,7 @@ final class SurfaceStatesProvider
   }
 }
 
-String _$surfaceStatesHash() => r'267ac3c82d381805cc5e61f4a89388140bad122a';
+String _$surfaceStatesHash() => r'0cd7dd3b657683c28120bd31fda02e22183a70bf';
 
 final class SurfaceStatesFamily extends $Family
     with

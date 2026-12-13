@@ -17,8 +17,6 @@ mixin _$XdgToplevelState {
   bool get visible;
   bool get maximized;
   bool get fullscreen;
-  Key get virtualKeyboardKey;
-  FocusNode get focusNode;
   Object get interactiveMoveRequested;
   ResizeEdgeObject get interactiveResizeRequested;
   ToplevelDecoration get decoration;
@@ -43,10 +41,6 @@ mixin _$XdgToplevelState {
                 other.maximized == maximized) &&
             (identical(other.fullscreen, fullscreen) ||
                 other.fullscreen == fullscreen) &&
-            (identical(other.virtualKeyboardKey, virtualKeyboardKey) ||
-                other.virtualKeyboardKey == virtualKeyboardKey) &&
-            (identical(other.focusNode, focusNode) ||
-                other.focusNode == focusNode) &&
             const DeepCollectionEquality().equals(
                 other.interactiveMoveRequested, interactiveMoveRequested) &&
             (identical(other.interactiveResizeRequested,
@@ -65,8 +59,6 @@ mixin _$XdgToplevelState {
       visible,
       maximized,
       fullscreen,
-      virtualKeyboardKey,
-      focusNode,
       const DeepCollectionEquality().hash(interactiveMoveRequested),
       interactiveResizeRequested,
       decoration,
@@ -75,7 +67,7 @@ mixin _$XdgToplevelState {
 
   @override
   String toString() {
-    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, virtualKeyboardKey: $virtualKeyboardKey, focusNode: $focusNode, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
+    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
   }
 }
 
@@ -89,8 +81,6 @@ abstract mixin class $XdgToplevelStateCopyWith<$Res> {
       {bool visible,
       bool maximized,
       bool fullscreen,
-      Key virtualKeyboardKey,
-      FocusNode focusNode,
       Object interactiveMoveRequested,
       ResizeEdgeObject interactiveResizeRequested,
       ToplevelDecoration decoration,
@@ -114,8 +104,6 @@ class _$XdgToplevelStateCopyWithImpl<$Res>
     Object? visible = null,
     Object? maximized = null,
     Object? fullscreen = null,
-    Object? virtualKeyboardKey = null,
-    Object? focusNode = null,
     Object? interactiveMoveRequested = null,
     Object? interactiveResizeRequested = null,
     Object? decoration = null,
@@ -135,14 +123,6 @@ class _$XdgToplevelStateCopyWithImpl<$Res>
           ? _self.fullscreen
           : fullscreen // ignore: cast_nullable_to_non_nullable
               as bool,
-      virtualKeyboardKey: null == virtualKeyboardKey
-          ? _self.virtualKeyboardKey
-          : virtualKeyboardKey // ignore: cast_nullable_to_non_nullable
-              as Key,
-      focusNode: null == focusNode
-          ? _self.focusNode
-          : focusNode // ignore: cast_nullable_to_non_nullable
-              as FocusNode,
       interactiveMoveRequested: null == interactiveMoveRequested
           ? _self.interactiveMoveRequested
           : interactiveMoveRequested,
@@ -263,8 +243,6 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             bool visible,
             bool maximized,
             bool fullscreen,
-            Key virtualKeyboardKey,
-            FocusNode focusNode,
             Object interactiveMoveRequested,
             ResizeEdgeObject interactiveResizeRequested,
             ToplevelDecoration decoration,
@@ -280,8 +258,6 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             _that.visible,
             _that.maximized,
             _that.fullscreen,
-            _that.virtualKeyboardKey,
-            _that.focusNode,
             _that.interactiveMoveRequested,
             _that.interactiveResizeRequested,
             _that.decoration,
@@ -311,8 +287,6 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             bool visible,
             bool maximized,
             bool fullscreen,
-            Key virtualKeyboardKey,
-            FocusNode focusNode,
             Object interactiveMoveRequested,
             ResizeEdgeObject interactiveResizeRequested,
             ToplevelDecoration decoration,
@@ -327,8 +301,6 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             _that.visible,
             _that.maximized,
             _that.fullscreen,
-            _that.virtualKeyboardKey,
-            _that.focusNode,
             _that.interactiveMoveRequested,
             _that.interactiveResizeRequested,
             _that.decoration,
@@ -357,8 +329,6 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             bool visible,
             bool maximized,
             bool fullscreen,
-            Key virtualKeyboardKey,
-            FocusNode focusNode,
             Object interactiveMoveRequested,
             ResizeEdgeObject interactiveResizeRequested,
             ToplevelDecoration decoration,
@@ -373,8 +343,6 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             _that.visible,
             _that.maximized,
             _that.fullscreen,
-            _that.virtualKeyboardKey,
-            _that.focusNode,
             _that.interactiveMoveRequested,
             _that.interactiveResizeRequested,
             _that.decoration,
@@ -393,8 +361,6 @@ class _XdgToplevelState implements XdgToplevelState {
       {required this.visible,
       required this.maximized,
       this.fullscreen = false,
-      required this.virtualKeyboardKey,
-      required this.focusNode,
       required this.interactiveMoveRequested,
       required this.interactiveResizeRequested,
       required this.decoration,
@@ -408,10 +374,6 @@ class _XdgToplevelState implements XdgToplevelState {
   @override
   @JsonKey()
   final bool fullscreen;
-  @override
-  final Key virtualKeyboardKey;
-  @override
-  final FocusNode focusNode;
   @override
   final Object interactiveMoveRequested;
   @override
@@ -441,10 +403,6 @@ class _XdgToplevelState implements XdgToplevelState {
                 other.maximized == maximized) &&
             (identical(other.fullscreen, fullscreen) ||
                 other.fullscreen == fullscreen) &&
-            (identical(other.virtualKeyboardKey, virtualKeyboardKey) ||
-                other.virtualKeyboardKey == virtualKeyboardKey) &&
-            (identical(other.focusNode, focusNode) ||
-                other.focusNode == focusNode) &&
             const DeepCollectionEquality().equals(
                 other.interactiveMoveRequested, interactiveMoveRequested) &&
             (identical(other.interactiveResizeRequested,
@@ -463,8 +421,6 @@ class _XdgToplevelState implements XdgToplevelState {
       visible,
       maximized,
       fullscreen,
-      virtualKeyboardKey,
-      focusNode,
       const DeepCollectionEquality().hash(interactiveMoveRequested),
       interactiveResizeRequested,
       decoration,
@@ -473,7 +429,7 @@ class _XdgToplevelState implements XdgToplevelState {
 
   @override
   String toString() {
-    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, virtualKeyboardKey: $virtualKeyboardKey, focusNode: $focusNode, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
+    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
   }
 }
 
@@ -489,8 +445,6 @@ abstract mixin class _$XdgToplevelStateCopyWith<$Res>
       {bool visible,
       bool maximized,
       bool fullscreen,
-      Key virtualKeyboardKey,
-      FocusNode focusNode,
       Object interactiveMoveRequested,
       ResizeEdgeObject interactiveResizeRequested,
       ToplevelDecoration decoration,
@@ -514,8 +468,6 @@ class __$XdgToplevelStateCopyWithImpl<$Res>
     Object? visible = null,
     Object? maximized = null,
     Object? fullscreen = null,
-    Object? virtualKeyboardKey = null,
-    Object? focusNode = null,
     Object? interactiveMoveRequested = null,
     Object? interactiveResizeRequested = null,
     Object? decoration = null,
@@ -535,14 +487,6 @@ class __$XdgToplevelStateCopyWithImpl<$Res>
           ? _self.fullscreen
           : fullscreen // ignore: cast_nullable_to_non_nullable
               as bool,
-      virtualKeyboardKey: null == virtualKeyboardKey
-          ? _self.virtualKeyboardKey
-          : virtualKeyboardKey // ignore: cast_nullable_to_non_nullable
-              as Key,
-      focusNode: null == focusNode
-          ? _self.focusNode
-          : focusNode // ignore: cast_nullable_to_non_nullable
-              as FocusNode,
       interactiveMoveRequested: null == interactiveMoveRequested
           ? _self.interactiveMoveRequested
           : interactiveMoveRequested,

@@ -2,9 +2,12 @@
 
 #include <cstddef>
 #include <optional>
+#include "util/offset.hpp"
 #include "flutter_engine/message_structs.hpp"
 
 struct ZenithToplevel {
+	std::optional<Size> maximize_target;
+
 	virtual ~ZenithToplevel() = default;
 
 	virtual void focus(bool focus) const = 0;

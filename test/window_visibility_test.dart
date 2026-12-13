@@ -1,3 +1,4 @@
+import 'package:jdwm/src/ui/common/surface_presentation.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' as riverpod;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'package:jdwm/src/backend/platform_api.dart';
-import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/ui/common/window_layer.dart';
 import 'package:jdwm/src/ui/common/window_preview.dart';
 import 'package:jdwm/src/ui/common/popup_stack.dart';
@@ -142,7 +142,7 @@ void main() {
     expect(find.text('shell'), findsOneWidget);
     expect(find.byType(XdgToplevelSurface), findsNothing);
     expect(manager.getAllWindows().single, same(entry));
-    expect(container.read(xdgToplevelStatesProvider(1)).focusNode.hasFocus,
+    expect(container.read(surfacePresentationProvider(1)).focusNode.hasFocus,
         isFalse);
     expect(
         calls
@@ -191,7 +191,7 @@ void main() {
     expect(previewTexture, findsOneWidget);
     expect(manager.windowsVisible, isTrue);
     expect(find.byType(XdgToplevelSurface), findsNWidgets(2));
-    expect(container.read(xdgToplevelStatesProvider(1)).focusNode.hasFocus,
+    expect(container.read(surfacePresentationProvider(1)).focusNode.hasFocus,
         isFalse);
     await tester.pumpWidget(const SizedBox());
     JdwmBackendSession.shared.dispose();

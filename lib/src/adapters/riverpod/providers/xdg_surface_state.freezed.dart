@@ -16,7 +16,6 @@ T _$identity<T>(T value) => value;
 mixin _$XdgSurfaceState {
   XdgSurfaceRole get role;
   Rect get visibleBounds;
-  GlobalKey get widgetKey;
   List<int> get popups;
 
   /// Create a copy of XdgSurfaceState
@@ -35,18 +34,16 @@ mixin _$XdgSurfaceState {
             (identical(other.role, role) || other.role == role) &&
             (identical(other.visibleBounds, visibleBounds) ||
                 other.visibleBounds == visibleBounds) &&
-            (identical(other.widgetKey, widgetKey) ||
-                other.widgetKey == widgetKey) &&
             const DeepCollectionEquality().equals(other.popups, popups));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, role, visibleBounds, widgetKey,
+  int get hashCode => Object.hash(runtimeType, role, visibleBounds,
       const DeepCollectionEquality().hash(popups));
 
   @override
   String toString() {
-    return 'XdgSurfaceState(role: $role, visibleBounds: $visibleBounds, widgetKey: $widgetKey, popups: $popups)';
+    return 'XdgSurfaceState(role: $role, visibleBounds: $visibleBounds, popups: $popups)';
   }
 }
 
@@ -56,11 +53,7 @@ abstract mixin class $XdgSurfaceStateCopyWith<$Res> {
           XdgSurfaceState value, $Res Function(XdgSurfaceState) _then) =
       _$XdgSurfaceStateCopyWithImpl;
   @useResult
-  $Res call(
-      {XdgSurfaceRole role,
-      Rect visibleBounds,
-      GlobalKey widgetKey,
-      List<int> popups});
+  $Res call({XdgSurfaceRole role, Rect visibleBounds, List<int> popups});
 }
 
 /// @nodoc
@@ -78,7 +71,6 @@ class _$XdgSurfaceStateCopyWithImpl<$Res>
   $Res call({
     Object? role = null,
     Object? visibleBounds = null,
-    Object? widgetKey = null,
     Object? popups = null,
   }) {
     return _then(_self.copyWith(
@@ -90,10 +82,6 @@ class _$XdgSurfaceStateCopyWithImpl<$Res>
           ? _self.visibleBounds
           : visibleBounds // ignore: cast_nullable_to_non_nullable
               as Rect,
-      widgetKey: null == widgetKey
-          ? _self.widgetKey
-          : widgetKey // ignore: cast_nullable_to_non_nullable
-              as GlobalKey,
       popups: null == popups
           ? _self.popups
           : popups // ignore: cast_nullable_to_non_nullable
@@ -195,16 +183,14 @@ extension XdgSurfaceStatePatterns on XdgSurfaceState {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>(
-    TResult Function(XdgSurfaceRole role, Rect visibleBounds,
-            GlobalKey widgetKey, List<int> popups)?
+    TResult Function(XdgSurfaceRole role, Rect visibleBounds, List<int> popups)?
         $default, {
     required TResult orElse(),
   }) {
     final _that = this;
     switch (_that) {
       case _XdgSurfaceState() when $default != null:
-        return $default(
-            _that.role, _that.visibleBounds, _that.widgetKey, _that.popups);
+        return $default(_that.role, _that.visibleBounds, _that.popups);
       case _:
         return orElse();
     }
@@ -225,15 +211,13 @@ extension XdgSurfaceStatePatterns on XdgSurfaceState {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>(
-    TResult Function(XdgSurfaceRole role, Rect visibleBounds,
-            GlobalKey widgetKey, List<int> popups)
+    TResult Function(XdgSurfaceRole role, Rect visibleBounds, List<int> popups)
         $default,
   ) {
     final _that = this;
     switch (_that) {
       case _XdgSurfaceState():
-        return $default(
-            _that.role, _that.visibleBounds, _that.widgetKey, _that.popups);
+        return $default(_that.role, _that.visibleBounds, _that.popups);
       case _:
         throw StateError('Unexpected subclass');
     }
@@ -253,15 +237,14 @@ extension XdgSurfaceStatePatterns on XdgSurfaceState {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>(
-    TResult? Function(XdgSurfaceRole role, Rect visibleBounds,
-            GlobalKey widgetKey, List<int> popups)?
+    TResult? Function(
+            XdgSurfaceRole role, Rect visibleBounds, List<int> popups)?
         $default,
   ) {
     final _that = this;
     switch (_that) {
       case _XdgSurfaceState() when $default != null:
-        return $default(
-            _that.role, _that.visibleBounds, _that.widgetKey, _that.popups);
+        return $default(_that.role, _that.visibleBounds, _that.popups);
       case _:
         return null;
     }
@@ -274,7 +257,6 @@ class _XdgSurfaceState implements XdgSurfaceState {
   const _XdgSurfaceState(
       {required this.role,
       required this.visibleBounds,
-      required this.widgetKey,
       required final List<int> popups})
       : _popups = popups;
 
@@ -282,8 +264,6 @@ class _XdgSurfaceState implements XdgSurfaceState {
   final XdgSurfaceRole role;
   @override
   final Rect visibleBounds;
-  @override
-  final GlobalKey widgetKey;
   final List<int> _popups;
   @override
   List<int> get popups {
@@ -308,18 +288,16 @@ class _XdgSurfaceState implements XdgSurfaceState {
             (identical(other.role, role) || other.role == role) &&
             (identical(other.visibleBounds, visibleBounds) ||
                 other.visibleBounds == visibleBounds) &&
-            (identical(other.widgetKey, widgetKey) ||
-                other.widgetKey == widgetKey) &&
             const DeepCollectionEquality().equals(other._popups, _popups));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, role, visibleBounds, widgetKey,
+  int get hashCode => Object.hash(runtimeType, role, visibleBounds,
       const DeepCollectionEquality().hash(_popups));
 
   @override
   String toString() {
-    return 'XdgSurfaceState(role: $role, visibleBounds: $visibleBounds, widgetKey: $widgetKey, popups: $popups)';
+    return 'XdgSurfaceState(role: $role, visibleBounds: $visibleBounds, popups: $popups)';
   }
 }
 
@@ -331,11 +309,7 @@ abstract mixin class _$XdgSurfaceStateCopyWith<$Res>
       __$XdgSurfaceStateCopyWithImpl;
   @override
   @useResult
-  $Res call(
-      {XdgSurfaceRole role,
-      Rect visibleBounds,
-      GlobalKey widgetKey,
-      List<int> popups});
+  $Res call({XdgSurfaceRole role, Rect visibleBounds, List<int> popups});
 }
 
 /// @nodoc
@@ -353,7 +327,6 @@ class __$XdgSurfaceStateCopyWithImpl<$Res>
   $Res call({
     Object? role = null,
     Object? visibleBounds = null,
-    Object? widgetKey = null,
     Object? popups = null,
   }) {
     return _then(_XdgSurfaceState(
@@ -365,10 +338,6 @@ class __$XdgSurfaceStateCopyWithImpl<$Res>
           ? _self.visibleBounds
           : visibleBounds // ignore: cast_nullable_to_non_nullable
               as Rect,
-      widgetKey: null == widgetKey
-          ? _self.widgetKey
-          : widgetKey // ignore: cast_nullable_to_non_nullable
-              as GlobalKey,
       popups: null == popups
           ? _self._popups
           : popups // ignore: cast_nullable_to_non_nullable

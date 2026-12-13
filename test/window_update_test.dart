@@ -1,3 +1,4 @@
+import 'package:jdwm/src/ui/common/surface_presentation.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +9,6 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'package:jdwm/src/window_entry.dart';
 import 'package:jdwm/src/window_registry.dart';
 import 'package:jdwm/src/window_manager.dart';
-import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/ui/common/xdg_toplevel_surface.dart';
 import 'package:jdwm/src/backend/platform_api.dart';
 
@@ -190,7 +190,7 @@ void main() {
     final container = riverpod.ProviderScope.containerOf(
         tester.element(find.byType(XdgToplevelSurface)),
         listen: false);
-    final node = container.read(xdgToplevelStatesProvider(1)).focusNode;
+    final node = container.read(surfacePresentationProvider(1)).focusNode;
     expect(node.hasFocus, isTrue);
     List<List<dynamic>> activations() => calls
         .where((c) => c.method == 'activate_window')
@@ -221,7 +221,7 @@ void main() {
     ]);
     await nativeEvent('commit_toplevel_surface', 2);
     await nativeEvent('map_toplevel_surface', 2);
-    expect(container.read(xdgToplevelStatesProvider(2)).focusNode.hasFocus,
+    expect(container.read(surfacePresentationProvider(2)).focusNode.hasFocus,
         isTrue);
     expect(node.hasFocus, isFalse);
     await nativeEvent('unmap_toplevel_surface', 2);

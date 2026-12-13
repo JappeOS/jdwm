@@ -77,7 +77,6 @@ void zenith_xdg_surface_map(wl_listener* listener, void* data) {
 			ZenithXdgToplevel* toplevel = it->second.get();
 			if (toplevel->pending_maximize) {
 				toplevel->pending_maximize = false;
-				toplevel->resize(server->max_window_size.width, server->max_window_size.height);
 				toplevel->maximize(true);
 			}
 		}

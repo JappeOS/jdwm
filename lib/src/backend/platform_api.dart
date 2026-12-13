@@ -11,6 +11,7 @@ import 'package:jdwm/src/adapters/riverpod/providers/xdg_surface_state.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/core/models/resize.dart';
 import 'package:jdwm/src/core/models/xdg_surface_role.dart';
+import 'package:jdwm/src/ui/common/surface_presentation.dart';
 
 import '../window_metadata.dart';
 import 'surface_texture_lifetime.dart';
@@ -338,8 +339,9 @@ class PlatformApi extends _$PlatformApi {
     return state.platform.invokeMethod("start_windows_maximized", value);
   }
 
-  Future<void> maximizedWindowSize(int width, int height) {
+  Future<void> maximizedWindowSize(int width, int height, {int? viewId}) {
     return state.platform.invokeMethod("maximized_window_size", {
+      if (viewId != null) "view_id": viewId,
       "width": width,
       "height": height,
     });
@@ -435,6 +437,7 @@ class PlatformApi extends _$PlatformApi {
         if (!owner.mounted) return;
         _genericToplevelViewIds.remove(id);
         _genericToplevelProtocols.remove(id);
+        ref.invalidate(surfacePresentationProvider(id));
         ref.invalidate(surfaceWidgetProvider(id));
         ref.invalidate(subsurfaceWidgetProvider(id));
         ref.invalidate(popupWidgetProvider(id));

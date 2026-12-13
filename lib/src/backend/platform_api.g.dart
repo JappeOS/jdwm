@@ -371,7 +371,7 @@ final class PlatformApiProvider
   }
 }
 
-String _$platformApiHash() => r'7ebb65578171b4cdb9aa9b0690c3e369b34f93ef';
+String _$platformApiHash() => r'5cda2d9778a1ab724e7cf02a7db5e7fb0b83249a';
 
 abstract class _$PlatformApi extends $Notifier<PlatformApiState> {
   PlatformApiState build();

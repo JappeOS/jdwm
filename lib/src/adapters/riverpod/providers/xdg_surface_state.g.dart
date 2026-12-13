@@ -57,7 +57,7 @@ final class XdgSurfaceStatesProvider
   }
 }
 
-String _$xdgSurfaceStatesHash() => r'ce75a94c4c8d1a856679cf1585229858647b45bb';
+String _$xdgSurfaceStatesHash() => r'2776117940ce65a56291c2310e7f92e746f318e6';
 
 final class XdgSurfaceStatesFamily extends $Family
     with

@@ -16,7 +16,6 @@ T _$identity<T>(T value) => value;
 mixin _$XdgPopupState implements DiagnosticableTreeMixin {
   int get parentViewId;
   Offset get position;
-  GlobalKey<AnimationsState> get animationsKey;
   bool get isClosing;
 
   /// Create a copy of XdgPopupState
@@ -33,7 +32,6 @@ mixin _$XdgPopupState implements DiagnosticableTreeMixin {
       ..add(DiagnosticsProperty('type', 'XdgPopupState'))
       ..add(DiagnosticsProperty('parentViewId', parentViewId))
       ..add(DiagnosticsProperty('position', position))
-      ..add(DiagnosticsProperty('animationsKey', animationsKey))
       ..add(DiagnosticsProperty('isClosing', isClosing));
   }
 
@@ -46,19 +44,17 @@ mixin _$XdgPopupState implements DiagnosticableTreeMixin {
                 other.parentViewId == parentViewId) &&
             (identical(other.position, position) ||
                 other.position == position) &&
-            (identical(other.animationsKey, animationsKey) ||
-                other.animationsKey == animationsKey) &&
             (identical(other.isClosing, isClosing) ||
                 other.isClosing == isClosing));
   }
 
   @override
-  int get hashCode => Object.hash(
-      runtimeType, parentViewId, position, animationsKey, isClosing);
+  int get hashCode =>
+      Object.hash(runtimeType, parentViewId, position, isClosing);
 
   @override
   String toString({DiagnosticLevel minLevel = DiagnosticLevel.info}) {
-    return 'XdgPopupState(parentViewId: $parentViewId, position: $position, animationsKey: $animationsKey, isClosing: $isClosing)';
+    return 'XdgPopupState(parentViewId: $parentViewId, position: $position, isClosing: $isClosing)';
   }
 }
 
@@ -68,11 +64,7 @@ abstract mixin class $XdgPopupStateCopyWith<$Res> {
           XdgPopupState value, $Res Function(XdgPopupState) _then) =
       _$XdgPopupStateCopyWithImpl;
   @useResult
-  $Res call(
-      {int parentViewId,
-      Offset position,
-      GlobalKey<AnimationsState> animationsKey,
-      bool isClosing});
+  $Res call({int parentViewId, Offset position, bool isClosing});
 }
 
 /// @nodoc
@@ -90,7 +82,6 @@ class _$XdgPopupStateCopyWithImpl<$Res>
   $Res call({
     Object? parentViewId = null,
     Object? position = null,
-    Object? animationsKey = null,
     Object? isClosing = null,
   }) {
     return _then(_self.copyWith(
@@ -102,10 +93,6 @@ class _$XdgPopupStateCopyWithImpl<$Res>
           ? _self.position
           : position // ignore: cast_nullable_to_non_nullable
               as Offset,
-      animationsKey: null == animationsKey
-          ? _self.animationsKey
-          : animationsKey // ignore: cast_nullable_to_non_nullable
-              as GlobalKey<AnimationsState>,
       isClosing: null == isClosing
           ? _self.isClosing
           : isClosing // ignore: cast_nullable_to_non_nullable
@@ -207,16 +194,14 @@ extension XdgPopupStatePatterns on XdgPopupState {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>(
-    TResult Function(int parentViewId, Offset position,
-            GlobalKey<AnimationsState> animationsKey, bool isClosing)?
+    TResult Function(int parentViewId, Offset position, bool isClosing)?
         $default, {
     required TResult orElse(),
   }) {
     final _that = this;
     switch (_that) {
       case _XdgPopupState() when $default != null:
-        return $default(_that.parentViewId, _that.position, _that.animationsKey,
-            _that.isClosing);
+        return $default(_that.parentViewId, _that.position, _that.isClosing);
       case _:
         return orElse();
     }
@@ -237,15 +222,13 @@ extension XdgPopupStatePatterns on XdgPopupState {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>(
-    TResult Function(int parentViewId, Offset position,
-            GlobalKey<AnimationsState> animationsKey, bool isClosing)
+    TResult Function(int parentViewId, Offset position, bool isClosing)
         $default,
   ) {
     final _that = this;
     switch (_that) {
       case _XdgPopupState():
-        return $default(_that.parentViewId, _that.position, _that.animationsKey,
-            _that.isClosing);
+        return $default(_that.parentViewId, _that.position, _that.isClosing);
       case _:
         throw StateError('Unexpected subclass');
     }
@@ -265,15 +248,13 @@ extension XdgPopupStatePatterns on XdgPopupState {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>(
-    TResult? Function(int parentViewId, Offset position,
-            GlobalKey<AnimationsState> animationsKey, bool isClosing)?
+    TResult? Function(int parentViewId, Offset position, bool isClosing)?
         $default,
   ) {
     final _that = this;
     switch (_that) {
       case _XdgPopupState() when $default != null:
-        return $default(_that.parentViewId, _that.position, _that.animationsKey,
-            _that.isClosing);
+        return $default(_that.parentViewId, _that.position, _that.isClosing);
       case _:
         return null;
     }
@@ -286,15 +267,12 @@ class _XdgPopupState with DiagnosticableTreeMixin implements XdgPopupState {
   const _XdgPopupState(
       {required this.parentViewId,
       required this.position,
-      required this.animationsKey,
       required this.isClosing});
 
   @override
   final int parentViewId;
   @override
   final Offset position;
-  @override
-  final GlobalKey<AnimationsState> animationsKey;
   @override
   final bool isClosing;
 
@@ -312,7 +290,6 @@ class _XdgPopupState with DiagnosticableTreeMixin implements XdgPopupState {
       ..add(DiagnosticsProperty('type', 'XdgPopupState'))
       ..add(DiagnosticsProperty('parentViewId', parentViewId))
       ..add(DiagnosticsProperty('position', position))
-      ..add(DiagnosticsProperty('animationsKey', animationsKey))
       ..add(DiagnosticsProperty('isClosing', isClosing));
   }
 
@@ -325,19 +302,17 @@ class _XdgPopupState with DiagnosticableTreeMixin implements XdgPopupState {
                 other.parentViewId == parentViewId) &&
             (identical(other.position, position) ||
                 other.position == position) &&
-            (identical(other.animationsKey, animationsKey) ||
-                other.animationsKey == animationsKey) &&
             (identical(other.isClosing, isClosing) ||
                 other.isClosing == isClosing));
   }
 
   @override
-  int get hashCode => Object.hash(
-      runtimeType, parentViewId, position, animationsKey, isClosing);
+  int get hashCode =>
+      Object.hash(runtimeType, parentViewId, position, isClosing);
 
   @override
   String toString({DiagnosticLevel minLevel = DiagnosticLevel.info}) {
-    return 'XdgPopupState(parentViewId: $parentViewId, position: $position, animationsKey: $animationsKey, isClosing: $isClosing)';
+    return 'XdgPopupState(parentViewId: $parentViewId, position: $position, isClosing: $isClosing)';
   }
 }
 
@@ -349,11 +324,7 @@ abstract mixin class _$XdgPopupStateCopyWith<$Res>
       __$XdgPopupStateCopyWithImpl;
   @override
   @useResult
-  $Res call(
-      {int parentViewId,
-      Offset position,
-      GlobalKey<AnimationsState> animationsKey,
-      bool isClosing});
+  $Res call({int parentViewId, Offset position, bool isClosing});
 }
 
 /// @nodoc
@@ -371,7 +342,6 @@ class __$XdgPopupStateCopyWithImpl<$Res>
   $Res call({
     Object? parentViewId = null,
     Object? position = null,
-    Object? animationsKey = null,
     Object? isClosing = null,
   }) {
     return _then(_XdgPopupState(
@@ -383,10 +353,6 @@ class __$XdgPopupStateCopyWithImpl<$Res>
           ? _self.position
           : position // ignore: cast_nullable_to_non_nullable
               as Offset,
-      animationsKey: null == animationsKey
-          ? _self.animationsKey
-          : animationsKey // ignore: cast_nullable_to_non_nullable
-              as GlobalKey<AnimationsState>,
       isClosing: null == isClosing
           ? _self.isClosing
           : isClosing // ignore: cast_nullable_to_non_nullable

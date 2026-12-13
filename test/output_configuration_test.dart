@@ -65,11 +65,15 @@ void main() {
     key.currentState!.pushWindow(window, monitorId: 'right');
     window.windowRect = const Rect.fromLTWH(1000, 100, 200, 180);
     await tester.pump();
+    window.restoreRectAfterDock = window.windowRect;
+    window.restoreMonitorIdAfterDock = window.monitorId;
     window.fullscreen = true;
     await tester.pump();
     await monitors([left]);
     expect(find.byKey(const ValueKey('monitor:right')), findsNothing);
     expect(window.monitorId, 'left');
+    expect(window.restoreMonitorIdAfterDock, 'left');
+    expect(window.restoreRectAfterDock, const Rect.fromLTWH(40, 100, 200, 180));
     expect(key.currentState!.targetRectForWindow(window),
         const Rect.fromLTWH(0, 0, 960, 540));
     window.fullscreen = false;

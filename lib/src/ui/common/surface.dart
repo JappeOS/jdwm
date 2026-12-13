@@ -1,3 +1,4 @@
+import 'package:jdwm/src/ui/common/surface_presentation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:jdwm/src/backend/platform_api.dart';
@@ -77,8 +78,7 @@ class _SurfaceState extends ConsumerState<Surface> {
     );
     if (widget._preview) return surface;
     return CompositedTransformTarget(
-        link: ref
-            .watch(surfaceStatesProvider(viewId).select((s) => s.popupAnchor)),
+        link: ref.watch(surfacePresentationProvider(viewId)).popupAnchor,
         child: surface);
   }
 }
