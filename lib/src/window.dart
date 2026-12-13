@@ -12,6 +12,7 @@ import 'package:jdwm/src/util/rect_overflow_box.dart';
 import 'package:jdwm/src/ui/common/window_backdrop.dart';
 import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 
+import 'ui/common/window_capture.dart';
 import 'window_manager.dart';
 import 'window_entry.dart';
 import 'window_resize_gesture_detector.dart';
@@ -190,7 +191,7 @@ class _WindowState extends State<Window> {
                   ),
                 ),
                 if (isBackendDecorated)
-                  RepaintBoundary(
+                  WindowContentBoundary(
                     key: entry.repaintBoundaryKey,
                     child: ClipRect(
                       child: _buildBackendViewportContent(entry),
@@ -198,7 +199,7 @@ class _WindowState extends State<Window> {
                   )
                 else
                   Expanded(
-                    child: RepaintBoundary(
+                    child: WindowContentBoundary(
                       key: entry.repaintBoundaryKey,
                       child: isDecorated
                           ? ClipRect(

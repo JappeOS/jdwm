@@ -13,6 +13,11 @@ class SurfaceTextureLifetime {
 
   SurfaceTextureLifetime(this._unregister);
 
+  int get attachedUsers =>
+      _users.values.fold(0, (total, count) => total + count);
+
+  int get pendingReleases => _pending.length;
+
   bool isRetired(int id) {
     final start = _retired.lastKeyBefore(id + 1);
     return start != null && id <= _retired[start]!;

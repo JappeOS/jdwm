@@ -13,9 +13,14 @@ import 'package:jdwm/src/adapters/riverpod/providers/xdg_toplevel_state.dart';
 import 'package:jdwm/src/core/models/resize.dart';
 import 'package:jdwm/src/core/models/toplevel_decoration.dart';
 import 'package:jdwm/src/adapters/riverpod/providers/managed_surface_rect.dart';
+import 'adapters/riverpod/providers/surface_state.dart';
+import 'adapters/riverpod/providers/xdg_surface_state.dart';
 import 'package:jdwm/src/util/flutter_frame_trace.dart';
 
-import '../zenith_backend.dart';
+import 'backend/platform_api.dart';
+import 'ui/common/popup_stack.dart';
+import 'ui/common/window_capture.dart';
+import 'ui/common/xdg_toplevel_surface.dart';
 import 'client_cursor.dart';
 import 'input/pointer_focus_manager.dart';
 import 'ui/common/window_layer.dart';
@@ -320,6 +325,7 @@ class WindowManagerState extends State<WindowManager> {
     _registry.removeListener(_inventory.syncOrder);
     _inventory.dispose();
     _session?._detach(this);
+    _backendContainer?.dispose();
     if (_session == null) _registry.dispose();
     for (final node in _localFocus.values) {
       node.dispose();
@@ -331,7 +337,11 @@ class WindowManagerState extends State<WindowManager> {
 
   void _initZenithBackend() {
     _session!._attach(this);
-    _backendContainer = _session!._container;
+    
+    // Flutter owns the frame scheduler of the mounted scope. Keep session
+    // providers on their parent container so a pending disposal still runs
+    // when the widget that scheduled its frame is unmounted.
+    _backendContainer = ProviderContainer(parent: _session!._container);
 
     _inventory.syncOrder();
     final platformApi = _backendContainer!.read(platformApiProvider.notifier);
@@ -620,15 +630,38 @@ class WindowManagerState extends State<WindowManager> {
       ),
     );
 
+    // A native commit may update the surface size and visible bounds together.
+    // Observe the completed commit before a descendant reads layout during build.
+    Rect? observed;
+    var queued = false;
+    void observe() {
+      final next = _backendViewportRectForEntry(viewId);
+      if (next == observed) return;
+
+      _geometry.observe(entry,
+          previousSize: observed?.size, nextSize: next.size);
+      observed = next;
+      _notifyWindowStateListeners();
+    }
+
+    void queueObservation() {
+      if (queued) return;
+      queued = true;
+      scheduleMicrotask(() {
+        queued = false;
+        if (mounted && identical(_registry.clients[viewId], entry)) observe();
+      });
+    }
+
     subs.add(_backendContainer!.listen(
-      managedSurfaceRectProvider(viewId),
-      (previous, next) {
-        _geometry.observe(entry,
-            previousSize: previous?.size, nextSize: next.size);
-        _notifyWindowStateListeners();
-      },
-      fireImmediately: true,
+      surfaceStatesProvider(viewId).select((s) => s.surfaceSize),
+      (_, __) => queueObservation(),
     ));
+    subs.add(_backendContainer!.listen(
+      xdgSurfaceStatesProvider(viewId).select((s) => s.visibleBounds),
+      (_, __) => queueObservation(),
+    ));
+    observe();
 
     _backendSubscriptions[viewId] = subs;
   }
@@ -746,9 +779,37 @@ class WindowManagerState extends State<WindowManager> {
     _notifyWindowStateListeners();
   }
 
-  @Deprecated('Use requestClose(entry.id).')
-  void popWindow(WindowEntry entry) {
-    reportWindowCommand('close', entry.id, requestClose(entry.id));
+  /// Captures the painted content of a visible mapping at logical resolution.
+  /// Returns null if the window becomes unavailable before encoding finishes.
+  Future<Uint8List?> captureWindow(WindowEntryId id) async {
+    final entry = _registry.lookup(id);
+    if (!mounted || !windowsVisible || entry == null || entry.minimized) {
+      return null;
+    }
+
+    final revision = _visibilityRevision;
+    final boundary =
+        entry.repaintBoundaryKey.currentContext?.findRenderObject();
+    if (boundary is! RenderWindowContent) return null;
+
+    var minimizedDuringCapture = false;
+    void observeVisibility() {
+      if (entry.minimized) minimizedDuringCapture = true;
+    }
+
+    entry.addListener(observeVisibility);
+    try {
+      return await boundary.capture(() =>
+          mounted &&
+          windowsVisible &&
+          revision == _visibilityRevision &&
+          !minimizedDuringCapture &&
+          identical(_registry.lookup(id), entry) &&
+          identical(entry.repaintBoundaryKey.currentContext?.findRenderObject(),
+              boundary));
+    } finally {
+      entry.removeListener(observeVisibility);
+    }
   }
 
   List<WindowEntry> getAllWindows() => _registry.windows;

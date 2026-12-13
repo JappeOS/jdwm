@@ -130,6 +130,7 @@ void main() {
     visible.value = false;
     await tester.pump();
     expect(manager.windowsVisible, isFalse);
+    expect(await manager.captureWindow(entry.id), isNull);
     expect(previewTexture, findsNothing);
     expect(manager.visibility.value.status, WindowVisibilityStatus.pending);
     // Do not make the clients invisible until their native input is blocked.
@@ -172,6 +173,7 @@ void main() {
     visible.value = true;
     await tester.pump();
     expect(manager.windowsVisible, isFalse);
+    expect(await manager.captureWindow(entry.id), isNull);
     expect(find.byType(XdgToplevelSurface), findsNothing);
     expect(previewTexture, findsNothing);
     acknowledgement.completeError(PlatformException(code: 'unavailable'));

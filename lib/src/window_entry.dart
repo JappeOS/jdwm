@@ -1,8 +1,4 @@
-import 'dart:typed_data';
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import 'package:jdwm/src/core/models/resize.dart';
 
@@ -169,17 +165,6 @@ class WindowEntry extends ChangeNotifier {
 
   void toggleMaximize() {
     maximized = !maximized;
-  }
-
-  Future<Uint8List> getScreenshot() async {
-    final box = repaintBoundaryKey.currentContext!.findRenderObject()
-        as RenderRepaintBoundary;
-    final image = await box.toImage();
-    final byteData = await image.toByteData(
-      format: ImageByteFormat.png,
-    );
-
-    return byteData!.buffer.asUint8List();
   }
 }
 
