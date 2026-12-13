@@ -4,7 +4,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -28,6 +29,8 @@ import 'window_registry.dart';
 
 part 'backend_session.dart';
 part 'window_geometry.dart';
+part 'window_inventory.dart';
+part 'window_interaction.dart';
 
 @immutable
 class ManagedWindowInfo {
@@ -55,6 +58,22 @@ class ManagedWindowInfo {
 
   String get wmClass => metadata.wmClass;
   String get wmInstance => metadata.wmInstance;
+  @override
+  bool operator ==(Object other) =>
+      other is ManagedWindowInfo &&
+      viewId == other.viewId &&
+      protocol == other.protocol &&
+      title == other.title &&
+      appId == other.appId &&
+      visible == other.visible &&
+      maximized == other.maximized &&
+      focused == other.focused &&
+      fullscreen == other.fullscreen &&
+      metadata == other.metadata;
+
+  @override
+  int get hashCode => Object.hash(viewId, protocol, title, appId, visible,
+      maximized, focused, fullscreen, metadata);
 }
 
 enum ManagedWindowProtocol {
@@ -104,6 +123,8 @@ class WindowManager extends StatefulWidget {
 }
 
 class WindowManagerState extends State<WindowManager> {
+  late final _inventory = _WindowInventory(this);
+  late final _interaction = _WindowInteraction(this);
   bool _clientInputReady = true;
   late bool _paintWindows;
   int _visibilityRevision = 0;
@@ -141,6 +162,11 @@ class WindowManagerState extends State<WindowManager> {
   ValueListenable<WindowEntryId?> get activeWindowId => _active;
   ValueListenable<WindowVisibilityState> get visibility => _visibility;
 
+  void recordWindowPress(WindowEntry entry, PointerDownEvent event) =>
+      _interaction.press(entry, event);
+
+  void releaseWindowPress(PointerEvent event) => _interaction.release(event);
+
   Future<void> retryWindowVisibility() {
     if (_visibility.value.status != WindowVisibilityStatus.failed) {
       return Future.value();
@@ -152,6 +178,7 @@ class WindowManagerState extends State<WindowManager> {
     final revision = ++_visibilityRevision;
     final visible = widget.windowsVisible;
     if (!visible) {
+      _interaction.cancel();
       _geometry.cancelResizes();
       _restoreFocus = null;
       endClientCursor();
@@ -247,6 +274,7 @@ class WindowManagerState extends State<WindowManager> {
         ? widget.session ?? JdwmBackendSession.shared
         : null;
     _registry = _session?._registry ?? WindowRegistry();
+    _registry.addListener(_inventory.syncOrder);
     _geometry = _session?._geometry ?? _WindowGeometry(_registry, null);
     _visibility = ValueNotifier((
       requested: widget.windowsVisible,
@@ -274,6 +302,7 @@ class WindowManagerState extends State<WindowManager> {
 
   @override
   void dispose() {
+    _interaction.cancel();
     _clientCursor.dispose();
     FlutterFrameTrace.detach();
     ++_visibilityRevision;
@@ -288,6 +317,8 @@ class WindowManagerState extends State<WindowManager> {
       detach();
     }
     _backendFocusNodeDetachers.clear();
+    _registry.removeListener(_inventory.syncOrder);
+    _inventory.dispose();
     _session?._detach(this);
     if (_session == null) _registry.dispose();
     for (final node in _localFocus.values) {
@@ -302,11 +333,17 @@ class WindowManagerState extends State<WindowManager> {
     _session!._attach(this);
     _backendContainer = _session!._container;
 
+    _inventory.syncOrder();
     final platformApi = _backendContainer!.read(platformApiProvider.notifier);
 
     unawaited(_syncWindowVisibility());
-    _metadataSubscription = _backendContainer!.listen(
-        windowMetadataProvider, (_, __) => _notifyWindowStateListeners());
+    _metadataSubscription =
+        _backendContainer!.listen(windowMetadataProvider, (previous, next) {
+      for (final id in {...?previous?.keys, ...next.keys}) {
+        if (previous?[id] != next[id]) _inventory.update(id);
+      }
+      _notifyWindowStateListeners();
+    });
     unawaited(
       platformApi.requestMonitorsSnapshot().catchError((error) {
         if (error is PlatformException &&
@@ -419,6 +456,7 @@ class WindowManagerState extends State<WindowManager> {
     final entry = _registry.clients[viewId];
     if (entry == null) return;
 
+    _interaction.cancel(entry);
     final subs = _backendSubscriptions.remove(viewId);
     if (subs != null) {
       for (final sub in subs) {
@@ -433,7 +471,18 @@ class WindowManagerState extends State<WindowManager> {
   }
 
   void _attachBackendListeners(int viewId, WindowEntry entry) {
-    final subs = <ProviderSubscription>[];
+    final state = xdgToplevelStatesProvider(viewId);
+    final subs = <ProviderSubscription>[
+      _backendContainer!.listen(
+          state.select(
+              (v) => (v.title, v.appId, v.visible, v.maximized, v.fullscreen)),
+          (_, __) => _inventory.update(viewId)),
+      _backendContainer!.listen(state.select((v) => v.interactiveMoveRequested),
+          (_, __) => _interaction.begin(entry, null)),
+      _backendContainer!.listen(
+          state.select((v) => v.interactiveResizeRequested),
+          (_, request) => _interaction.begin(entry, request.edge)),
+    ];
     final focusNode =
         _backendContainer!.read(surfacePresentationProvider(viewId)).focusNode;
     void onFocusChange() {
@@ -492,7 +541,9 @@ class WindowManagerState extends State<WindowManager> {
       _backendContainer!.listen(
         xdgToplevelStatesProvider(viewId).select((v) => v.visible),
         (_, next) {
+          if (!next) _interaction.cancel(entry);
           entry.minimized = !next;
+          _inventory._updateMonitor();
           if (!next) _focusSuccessor(entry);
           if (next && _restoreFocus == entry.id) {
             _restoreFocus = null;
@@ -508,7 +559,9 @@ class WindowManagerState extends State<WindowManager> {
         .listen(xdgToplevelStatesProvider(viewId).select((v) => v.fullscreen),
             (_, next) {
       if (entry.fullscreen == next) return;
+      if (next) _interaction.cancel(entry);
       entry.fullscreen = next;
+      _inventory._updateMonitor();
       if (next) requestFocus(entry);
       syncBackendWindowGeometry(entry);
       _notifyWindowStateListeners();
@@ -834,6 +887,7 @@ class WindowManagerState extends State<WindowManager> {
     }
     _activeView = newView;
     _active.value = entry?.id;
+    _inventory.focus(entry);
     _notifyWindowStateListeners();
   }
 
@@ -860,46 +914,24 @@ class WindowManagerState extends State<WindowManager> {
     }
   }
 
-  List<ManagedWindowInfo> getManagedWindowsByFocus() {
-    final container = _backendContainer;
-    if (container == null) {
-      return const <ManagedWindowInfo>[];
-    }
+  /// Mapped client view IDs, from back to front. Shell-owned windows are omitted.
+  ValueListenable<List<int>> get managedWindowIds => _inventory.order;
 
-    final focusedViewId = _active.value == null
-        ? null
-        : _registry.lookup(_active.value!)?.backendViewId;
-    final infos = <ManagedWindowInfo>[];
-    for (final entry in _registry.entriesByFocus) {
-      final viewId = entry.backendViewId;
-      if (viewId == null) {
-        continue;
-      }
+  ValueListenable<String?> get focusedFullscreenMonitor =>
+      _inventory.fullscreenMonitor;
 
-      final state = container.read(xdgToplevelStatesProvider(viewId));
-      final protocol =
-          container.read(platformApiProvider.notifier).isXwaylandView(viewId)
-              ? ManagedWindowProtocol.xwayland
-              : ManagedWindowProtocol.xdg;
+  /// Valid while the view ID belongs to the current mapping. Rebind on remap.
+  ValueListenable<ManagedWindowInfo>? managedWindowInfo(int viewId) =>
+      _inventory.summaries[viewId];
 
-      infos.add(
-        ManagedWindowInfo(
-          viewId: viewId,
-          metadata: container.read(windowMetadataProvider)[viewId] ??
-              const ClientWindowMetadata(),
-          protocol: protocol,
-          title: state.title,
-          appId: state.appId,
-          visible: state.visible,
-          maximized: state.maximized,
-          fullscreen: state.fullscreen,
-          focused: focusedViewId == viewId,
-        ),
-      );
-    }
+  WindowEntry? windowById(WindowEntryId id) => _registry.lookup(id);
 
-    return infos;
-  }
+  WindowEntry? clientWindow(int viewId) => _registry.clients[viewId];
+
+  List<ManagedWindowInfo> getManagedWindowsByFocus() => [
+        for (final id in managedWindowIds.value)
+          _inventory.summaries[id]!.value,
+      ];
 
   void prepareBackendMaximizeForWindow(WindowEntry entry) {
     _geometry.publishMaximize(entry);

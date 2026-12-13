@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart' as provider_pkg hide Consumer;
@@ -64,18 +63,6 @@ class _WindowState extends State<Window> {
   Rect? _resizeStart;
   Offset _resizeDelta = Offset.zero;
   ResizeEdge? _interactiveResizeRequestedForEdge;
-  ProviderSubscription? _backendInteractiveMoveSubscription;
-  ProviderSubscription? _backendInteractiveResizeSubscription;
-  bool _backendInteractiveMoveActive = false;
-  ResizeEdge? _backendInteractiveResizeActiveEdge;
-  bool _backendInteractionListenersAttached = false;
-  int _currentPointerButtons = 0;
-  @override
-  void initState() {
-    super.initState();
-    GestureBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointerEvent);
-  }
-
   int? get _backendViewId => widget.entry.backendViewId;
 
   ProviderContainer? _backendContainer(BuildContext context) {
@@ -87,21 +74,6 @@ class _WindowState extends State<Window> {
     } catch (_) {
       return null;
     }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _attachBackendInteractionListenersIfNeeded();
-  }
-
-  @override
-  void dispose() {
-    GestureBinding.instance.pointerRouter
-        .removeGlobalRoute(_onGlobalPointerEvent);
-    _backendInteractiveMoveSubscription?.close();
-    _backendInteractiveResizeSubscription?.close();
-    super.dispose();
   }
 
   void _scheduleToolbarMeasure() {
@@ -124,139 +96,6 @@ class _WindowState extends State<Window> {
         entry.backendContentInsetTop = height;
       }
     });
-  }
-
-  void _attachBackendInteractionListenersIfNeeded() {
-    if (_backendInteractionListenersAttached) {
-      return;
-    }
-    final viewId = _backendViewId;
-    if (viewId == null) {
-      return;
-    }
-    final container = _backendContainer(context);
-    if (container == null) {
-      return;
-    }
-    _backendInteractiveMoveSubscription = container.listen(
-      xdgToplevelStatesProvider(viewId)
-          .select((v) => v.interactiveMoveRequested),
-      (_, __) {
-        if (widget.entry.fullscreen || _currentPointerButtons == 0) {
-          _backendInteractiveMoveActive = false;
-          return;
-        }
-        WindowManager.of(context)?.requestFocus(widget.entry);
-        _backendInteractiveMoveActive = true;
-        _backendInteractiveResizeActiveEdge = null;
-        widget.entry.backendInteractiveResizeEdge = null;
-      },
-    );
-    _backendInteractiveResizeSubscription = container.listen(
-      xdgToplevelStatesProvider(viewId)
-          .select((v) => v.interactiveResizeRequested),
-      (_, next) {
-        if (widget.entry.fullscreen || _currentPointerButtons == 0) {
-          _backendInteractiveResizeActiveEdge = null;
-          widget.entry.backendInteractiveResizeEdge = null;
-          return;
-        }
-        _backendInteractiveResizeActiveEdge = next.edge;
-        widget.entry.backendInteractiveResizeEdge = next.edge;
-        _resizeStart = widget.entry.windowRect;
-        _resizeDelta = Offset.zero;
-        _backendInteractiveMoveActive = false;
-      },
-    );
-    _backendInteractionListenersAttached = true;
-  }
-
-  void _onGlobalPointerEvent(PointerEvent event) {
-    if (_backendViewId == null) {
-      return;
-    }
-    _currentPointerButtons = event.buttons;
-    if (widget.entry.fullscreen ||
-        !(WindowManager.of(context)?.windowsVisible ?? true)) {
-      if (_backendInteractiveMoveActive ||
-          _backendInteractiveResizeActiveEdge != null) {
-        WindowManager.of(context)?.endClientCursor();
-      }
-      _backendInteractiveMoveActive = false;
-      _backendInteractiveResizeActiveEdge = null;
-      widget.entry.backendInteractiveResizeEdge = null;
-      _resizeStart = null;
-      _resizeDelta = Offset.zero;
-      WindowManager.of(context)?.finishClientResize(widget.entry, cancel: true);
-      _dragOrigin = null;
-      return;
-    }
-    if (event is PointerDownEvent) {
-      final manager = WindowManager.of(context);
-      final windowRect =
-          manager?.frameRectForWindow(widget.entry) ?? widget.entry.windowRect;
-      if (!windowRect.contains(event.position)) {
-        _backendInteractiveMoveActive = false;
-        _backendInteractiveResizeActiveEdge = null;
-        widget.entry.backendInteractiveResizeEdge = null;
-        _resizeStart = null;
-        _resizeDelta = Offset.zero;
-        WindowManager.of(context)
-            ?.finishClientResize(widget.entry, cancel: true);
-        _dragOrigin = null;
-        manager?.endClientCursor();
-      }
-    }
-    if (event is PointerMoveEvent) {
-      _lastDragGlobalPosition = event.position;
-      if (_backendInteractiveMoveActive) {
-        if (event.buttons == 0) {
-          _backendInteractiveMoveActive = false;
-          WindowManager.of(context)?.endClientCursor();
-          return;
-        }
-        _applyWindowDrag(event.delta, event.position);
-        return;
-      }
-      final edge = _backendInteractiveResizeActiveEdge;
-      if (edge != null) {
-        if (event.buttons == 0) {
-          _backendInteractiveResizeActiveEdge = null;
-          widget.entry.backendInteractiveResizeEdge = null;
-          WindowManager.of(context)
-              ?.finishClientResize(widget.entry, cancel: true);
-          WindowManager.of(context)?.endClientCursor();
-          return;
-        }
-        final manager = WindowManager.of(context);
-        manager?.setClientCursor(
-          _cursorForResizeEdge(edge),
-          event.position,
-        );
-        _resizeDelta += event.delta;
-        manager?.resizeFromDrag(widget.entry,
-            _resizeStart ?? widget.entry.windowRect, _resizeDelta, edge);
-      }
-      return;
-    }
-
-    if (event is PointerUpEvent || event is PointerCancelEvent) {
-      _currentPointerButtons = 0;
-      final wasMoveActive = _backendInteractiveMoveActive;
-      final manager = WindowManager.of(context);
-      if (wasMoveActive && _lastDragGlobalPosition != null) {
-        _finalizeWindowDrag(_lastDragGlobalPosition!);
-      }
-      _backendInteractiveMoveActive = false;
-      _backendInteractiveResizeActiveEdge = null;
-      widget.entry.backendInteractiveResizeEdge = null;
-      _resizeStart = null;
-      _resizeDelta = Offset.zero;
-      WindowManager.of(context)?.finishClientResize(widget.entry,
-          cancel: event is PointerCancelEvent);
-      _dragOrigin = null;
-      manager?.endClientCursor();
-    }
   }
 
   void _requestBackendInteractiveResize(BuildContext context, ResizeEdge edge) {
@@ -304,7 +143,6 @@ class _WindowState extends State<Window> {
 
   @override
   Widget build(BuildContext context) {
-    _attachBackendInteractionListenersIfNeeded();
     return provider_pkg.ChangeNotifierProvider<WindowEntry>.value(
       value: widget.entry,
       builder: (context, child) {
@@ -329,7 +167,6 @@ class _WindowState extends State<Window> {
           onPointerDown: (_) {
             final manager = WindowManager.of(context);
             manager?.requestFocus(entry);
-            setState(() {});
           },
           child: ListenableBuilder(
             listenable: manager?.activeWindowId ?? entry,
@@ -394,15 +231,10 @@ class _WindowState extends State<Window> {
               manager?.requestFocus(entry);
             },
             onPanEnd: (details) {
-              if (isBackendWindow) {
-                manager?.finishClientResize(entry, cancel: false);
-              }
               _interactiveResizeRequestedForEdge = null;
-              _backendInteractiveResizeActiveEdge = null;
-              entry.backendInteractiveResizeEdge = null;
               _resizeStart = null;
               _resizeDelta = Offset.zero;
-              manager?.endClientCursor();
+              if (!isBackendWindow) manager?.endClientCursor();
               _updateMonitorFromRect(entry, manager);
             },
           ),
@@ -427,16 +259,22 @@ class _WindowState extends State<Window> {
 
         return Positioned.fill(
           child: WindowPaintBoundary(
-              child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              contentPositioned,
-              Positioned.fromRect(
-                rect: handleRect,
-                child: resizeHandles,
-              ),
-            ],
-          )),
+              child: Listener(
+                  onPointerDown: isBackendWindow
+                      ? (event) => manager?.recordWindowPress(entry, event)
+                      : null,
+                  onPointerUp: manager?.releaseWindowPress,
+                  onPointerCancel: manager?.releaseWindowPress,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      contentPositioned,
+                      Positioned.fromRect(
+                        rect: handleRect,
+                        child: resizeHandles,
+                      ),
+                    ],
+                  ))),
         );
       },
     );
@@ -522,13 +360,6 @@ class _WindowState extends State<Window> {
     _dragOrigin = null;
     final manager = WindowManager.of(context);
     manager?.requestFocus(widget.entry);
-    if (_backendViewId != null) {
-      // Headerbar drags should move backend windows immediately, independent
-      // of backend-initiated interactive-move request signals.
-      _backendInteractiveMoveActive = false;
-      _backendInteractiveResizeActiveEdge = null;
-      widget.entry.backendInteractiveResizeEdge = null;
-    }
   }
 
   void _onTitlebarDrag(DragUpdateDetails details) {
@@ -553,23 +384,6 @@ class _WindowState extends State<Window> {
 
   void _finalizeWindowDrag(Offset globalPosition) {
     WindowManager.of(context)?.finishWindowMove(widget.entry, globalPosition);
-  }
-
-  SystemMouseCursor _cursorForResizeEdge(ResizeEdge edge) {
-    switch (edge) {
-      case ResizeEdge.topLeft:
-      case ResizeEdge.bottomRight:
-        return SystemMouseCursors.resizeUpLeftDownRight;
-      case ResizeEdge.topRight:
-      case ResizeEdge.bottomLeft:
-        return SystemMouseCursors.resizeUpRightDownLeft;
-      case ResizeEdge.left:
-      case ResizeEdge.right:
-        return SystemMouseCursors.resizeLeftRight;
-      case ResizeEdge.top:
-      case ResizeEdge.bottom:
-        return SystemMouseCursors.resizeUpDown;
-    }
   }
 
   Map<Alignment, GestureDragUpdateCallback> get _resizeListeners => {
@@ -640,8 +454,10 @@ class _WindowState extends State<Window> {
     SystemMouseCursor cursor,
     DragUpdateDetails details,
   ) {
-    final manager = WindowManager.of(context);
-    manager?.setClientCursor(cursor, details.globalPosition);
+    if (_backendViewId == null) {
+      WindowManager.of(context)
+          ?.setClientCursor(cursor, details.globalPosition);
+    }
   }
 
   void _updateMonitorFromRect(WindowEntry entry, WindowManagerState? manager) {
