@@ -360,7 +360,6 @@ class WindowManagerState extends State<WindowManager> {
     for (final entry in _registry.clients.values) {
       _geometry.bind(entry);
       _attachBackendListeners(entry.backendViewId!, entry);
-      _geometry.place(entry);
       _geometry.publishMaximize(entry);
     }
 
@@ -448,7 +447,6 @@ class WindowManagerState extends State<WindowManager> {
     requestFocus(entry);
 
     _attachBackendListeners(viewId, entry);
-    _geometry.place(entry);
     _geometry.publishMaximize(entry);
   }
 
@@ -576,8 +574,10 @@ class WindowManagerState extends State<WindowManager> {
           final becameMaximized = previous != true && next;
           final becameRestored = previous == true && !next;
           if (becameMaximized) {
-            entry.restoreRectAfterMaximize = entry.windowRect;
-            entry.restoreMonitorIdAfterMaximize = entry.monitorId;
+            // A shell request already saved the floating bounds. A client
+            // size commit can reach us before its maximized state event.
+            entry.restoreRectAfterMaximize ??= entry.windowRect;
+            entry.restoreMonitorIdAfterMaximize ??= entry.monitorId;
             _geometry.publishMaximize(entry);
             _syncBackendManagedWindowSizes();
           } else if (becameRestored) {

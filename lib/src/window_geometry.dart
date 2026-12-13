@@ -10,6 +10,7 @@ class _WindowGeometry {
   final WindowRegistry _registry;
   final _geometryListeners = <WindowEntryId, VoidCallback>{};
   final _queued = <WindowEntryId>{};
+  final _pendingPlacementSizes = <WindowEntryId, Size>{};
   final _placed = <WindowEntryId>{};
   final _dispatch = <WindowEntryId, _ResizeDelivery>{};
   final _maximize = <WindowEntryId, ({Size size, Future<void> sent})>{};
@@ -42,6 +43,7 @@ class _WindowGeometry {
     final listener = _geometryListeners.remove(entry.id);
     if (listener != null) entry.removeGeometryListener(listener);
     _queued.remove(entry.id);
+    _pendingPlacementSizes.remove(entry.id);
     _placed.remove(entry.id);
     _dispatch.remove(entry.id)?.dispose();
     _maximize.remove(entry.id);
@@ -87,6 +89,8 @@ class _WindowGeometry {
 
   Offset move(WindowEntry entry, Offset delta, Offset globalPosition,
       Offset? previousOrigin) {
+    if (entry.backendViewId != null) _markPlaced(entry);
+
     final leavingMaximized = entry.maximized && previousOrigin == null;
     final docked = entry.fullscreen ||
         leavingMaximized ||
@@ -115,12 +119,7 @@ class _WindowGeometry {
       base = base.translate(delta.dx, delta.dy);
     } else {
       final origin = (previousOrigin ?? entry.windowRect.topLeft) + delta;
-      base = Rect.fromLTWH(
-        origin.dx,
-        origin.dy,
-        entry.windowRect.width,
-        entry.windowRect.height,
-      );
+      base = origin & dragWindowSize;
     }
 
     if (entry.maximized) {
@@ -182,7 +181,8 @@ class _WindowGeometry {
       nextSize.height,
     );
     if (!_placed.contains(entry.id)) {
-      place(entry, size: nextSize);
+      _pendingPlacementSizes[entry.id] = nextSize;
+      _placeIfReady(entry);
       if (_placed.contains(entry.id)) return;
     }
     // Keep initial spawn placement constrained to monitor bounds, but
@@ -251,7 +251,7 @@ class _WindowGeometry {
     monitors = List.unmodifiable(next);
     _reconcileWindowMonitorAssignments(monitors);
     for (final entry in _registry.clients.values) {
-      place(entry);
+      _placeIfReady(entry);
       publishMaximize(entry);
       if (entry.fullscreen ||
           entry.maximized ||
@@ -261,12 +261,18 @@ class _WindowGeometry {
     }
   }
 
-  void place(WindowEntry entry, {Size? size}) {
-    if (!_placed.contains(entry.id) &&
-        _applyInitialBackendWindowPlacement(entry, size: size)) {
-      _placed.add(entry.id);
-      syncBackendWindowGeometry(entry);
-    }
+  void _placeIfReady(WindowEntry entry) {
+    final size = _pendingPlacementSizes[entry.id];
+    if (size == null || monitors.isEmpty) return;
+
+    _applyInitialBackendWindowPlacement(entry, size);
+    _markPlaced(entry);
+    syncBackendWindowGeometry(entry);
+  }
+
+  void _markPlaced(WindowEntry entry) {
+    _pendingPlacementSizes.remove(entry.id);
+    _placed.add(entry.id);
   }
 
   void publishMaximize(WindowEntry entry) {
@@ -418,12 +424,7 @@ class _WindowGeometry {
     );
   }
 
-  bool _applyInitialBackendWindowPlacement(WindowEntry entry, {Size? size}) {
-    final monitors = this.monitors;
-    if (monitors.isEmpty) {
-      return false;
-    }
-
+  void _applyInitialBackendWindowPlacement(WindowEntry entry, Size windowSize) {
     var selectedMonitor = entry.monitorId != null
         ? monitors.where((m) => m.id == entry.monitorId).firstOrNull
         : null;
@@ -431,7 +432,6 @@ class _WindowGeometry {
     selectedMonitor ??= _preferredPrimaryMonitor(monitors);
     entry.monitorId = selectedMonitor.id;
 
-    final windowSize = size ?? entry.windowRect.size;
     final usable = selectedMonitor.usableBounds;
     final windowsOnMonitor = _registry.windows
         .where((e) => e.monitorId == selectedMonitor!.id)
@@ -460,7 +460,6 @@ class _WindowGeometry {
 
     entry.windowRect =
         _clampRectToMonitorUsableBounds(selectedMonitor, preferredRect);
-    return true;
   }
 
   void _reconcileWindowMonitorAssignments(List<MonitorConfig> monitors) {
@@ -539,6 +538,7 @@ class _WindowGeometry {
   }
 
   void resizeClient(WindowEntry entry, Size size, ResizeEdge edge) {
+    _markPlaced(entry);
     final target = _delivery(entry);
     if (target.ended) target.clearAnchor();
     final start = target.anchor ??= entry.windowRect;
@@ -563,6 +563,16 @@ class _WindowGeometry {
 
   void syncBackendWindowGeometry(WindowEntry entry, {bool force = false}) {
     if (entry.backendViewId == null || api == null || monitors.isEmpty) return;
+    
+    // A mapped floating client may still be choosing its first buffer size.
+    // Monitor and toolbar updates must not configure the placeholder bounds.
+    if (!_placed.contains(entry.id) &&
+        !entry.maximized &&
+        !entry.fullscreen &&
+        entry.windowDock == WindowDock.normal) {
+      return;
+    }
+
     final desiredGeometry = _clientRect(entry, frameRectForWindow(entry),
         toolbar: entry.usesToolbar);
     final targetDelivery = _delivery(entry);

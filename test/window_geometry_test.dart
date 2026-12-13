@@ -9,7 +9,7 @@ import 'package:jdwm/src/backend/platform_api.dart';
 import 'package:jdwm/src/core/models/resize.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 
-import 'window_activation_test.dart' show sendEvent;
+import 'window_activation_test.dart' show mountManager, sendEvent;
 
 void main() {
   testWidgets('legacy maximize size keeps the global wire payload',
@@ -74,6 +74,30 @@ void main() {
   });
 
   for (final protocol in ['xdg', 'xwayland']) {
+    testWidgets('$protocol placement waits for the client size',
+        (tester) async {
+      final calls = <MethodCall>[];
+      final manager = (await mountManager(tester, calls)).currentState!;
+      await sendEvent(tester, 'map_toplevel_surface', 1, protocol);
+
+      Iterable<MethodCall> resizes() =>
+          calls.where((call) => call.method == 'resize_window');
+      expect(resizes(), isEmpty);
+      await sendEvent(tester, 'commit_toplevel_surface', 1, protocol,
+          {'x': 0, 'y': 0, 'width': 321, 'height': 182});
+
+      final window = manager.clientWindow(1)!;
+      expect(window.windowRect, const Rect.fromLTWH(240, 159, 321, 182));
+      expect(resizes(), isNotEmpty);
+      for (final call in resizes()) {
+        expect(call.arguments['width'], 321);
+        expect(call.arguments['height'], 182);
+      }
+
+      await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
+    });
+
     testWidgets(
         '$protocol resize delivery retains the final drag and isolates remaps',
         (tester) async {

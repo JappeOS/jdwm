@@ -73,6 +73,8 @@ void main() {
     entry.windowRect = const Rect.fromLTWH(150, 100, 240, 180);
     await manager.requestMaximized(entry.id, true);
     expect(entry.maximized, isFalse);
+    await sendEvent(tester, 'commit_toplevel_surface', 1, 'xdg',
+        {'x': 0, 'y': 0, 'width': 540, 'height': 440});
     await sendEvent(tester, 'set_toplevel_state', 1, 'xdg',
         {'visible': true, 'maximized': true});
     expect(entry.maximized, isTrue);
@@ -82,6 +84,10 @@ void main() {
     header.onDragStart!(
         context, DragDownDetails(globalPosition: const Offset(250, 40)));
     for (final x in [255.0, 260.0]) {
+      if (x == 260) {
+        await sendEvent(tester, 'commit_toplevel_surface', 1, 'xdg',
+            {'x': 0, 'y': 0, 'width': 540, 'height': 439});
+      }
       header.onDrag!(
           context,
           DragUpdateDetails(
