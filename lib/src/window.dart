@@ -138,9 +138,21 @@ class _WindowState extends State<Window> {
             !rect.height.isFinite) {
           return child!;
         }
-        return RectOverflowBox(
-          rect: rect,
-          child: child!,
+        // The maximize acknowledgement may precede the resized buffer.
+        // Fit the committed viewport into the destination before applying
+        // the outer frame transform, otherwise the old buffer shrinks twice.
+        final frame = WindowMotion.transitionSizeOf(context);
+        final inset = entry.usesToolbar ? entry.backendContentInsetTop : 0.0;
+        final target = frame == null
+            ? rect.size
+            : Size(frame.width, max(1.0, frame.height - inset));
+        return SizedBox.fromSize(
+          size: target,
+          child: FittedBox(
+            fit: frame == null ? BoxFit.none : BoxFit.fill,
+            alignment: Alignment.topLeft,
+            child: RectOverflowBox(rect: rect, child: child!),
+          ),
         );
       },
     );
@@ -264,6 +276,7 @@ class _WindowState extends State<Window> {
 
         return Positioned.fill(
           child: WindowPaintBoundary(
+              outgoing: entry.minimized,
               child: WindowMotion(
                   id: entry.id,
                   motions: widget.motions,

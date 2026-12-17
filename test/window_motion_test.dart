@@ -1,11 +1,14 @@
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart' show MethodCall;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jdwm/jdwm.dart';
 import 'package:jdwm/src/ui/common/genie.dart';
 import 'package:jdwm/src/ui/common/window_motion.dart';
+import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
+import 'package:jdwm/src/util/rect_overflow_box.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 
 import 'window_activation_test.dart' show mountManager, sendEvent;
@@ -34,7 +37,8 @@ Future<(WindowManagerState, WindowEntry)> open(WidgetTester tester,
   final entry = WindowEntry(
       icon: const AssetImage('unused'),
       usesToolbar: false,
-      content: const ColoredBox(color: Color(0xff336699)),
+      content:
+          const SizedBox.expand(child: ColoredBox(color: Color(0xff336699))),
       initialSize: const Size(220, 160));
   wm.pushWindow(entry);
   entry.windowRect = const Rect.fromLTWH(100, 100, 220, 160);
@@ -68,6 +72,55 @@ void main() {
       }
     }
   });
+
+  for (final exit in ['minimize', 'genie', 'close']) {
+    testWidgets('$exit paints above the newly focused window', (tester) async {
+      final (wm, back) = await open(tester);
+      await tester.pumpAndSettle();
+      wm.requestFocus(back);
+      final front = WindowEntry(
+        icon: const AssetImage('unused'),
+        usesToolbar: false,
+        content:
+            const SizedBox.expand(child: ColoredBox(color: Color(0xffff0000))),
+        initialSize: back.windowRect.size,
+      );
+      wm.pushWindow(front);
+      front.windowRect = back.windowRect;
+      await tester.pumpAndSettle();
+      wm.requestFocus(front);
+      await tester.pumpAndSettle();
+      expect(wm.activeWindowId.value, front.id);
+      if (exit == 'genie') wm.registerMinimizeTargetResolver((_) => target);
+      if (exit == 'close') {
+        await wm.requestClose(front.id);
+      } else {
+        await wm.requestMinimize(front.id);
+      }
+      await tester.pump();
+      await tester.pump(duration ~/ 8);
+      expect(wm.activeWindowId.value, back.id);
+
+      Future<int> redAtCenter() async {
+        final stack = tester.renderObject<RenderWindowOcclusionStack>(
+            find.byType(WindowOcclusionStack));
+        final center = back.windowRect.center;
+        return (await tester.runAsync(() async {
+          final image = await (stack.debugLayer! as OffsetLayer)
+              .toImage(Offset.zero & stack.size);
+          final bytes = await image.toByteData();
+          final offset =
+              (center.dy.floor() * image.width + center.dx.floor()) * 4;
+          image.dispose();
+          return bytes!.getUint8(offset);
+        }))!;
+      }
+
+      expect(await redAtCenter(), greaterThan(200));
+      await tester.pumpAndSettle();
+      expect(await redAtCenter(), 0x33);
+    });
+  }
 
   testWidgets('open and close animate independently of logical membership',
       (tester) async {
@@ -143,6 +196,54 @@ void main() {
   });
 
   for (final protocol in ['xdg', 'xwayland']) {
+    for (final decorated in [false, true]) {
+      testWidgets(
+          '$protocol maximize fills the frame before the client resizes '
+          '(decorated: $decorated)', (tester) async {
+        final wm = (await mountManager(tester, [])).currentState!;
+        Future<void> commit(int width, int height) =>
+            sendEvent(tester, 'commit_toplevel_surface', 7, protocol, {
+              'x': 0,
+              'y': 0,
+              'width': width,
+              'height': height,
+              'has_decoration': true,
+              'decoration': decorated ? 2 : 1,
+            });
+        await commit(200, 160);
+        await sendEvent(tester, 'map_toplevel_surface', 7, protocol);
+        await tester.pumpAndSettle();
+        final entry = wm.clientWindow(7)!;
+        final viewport = find.byType(RectOverflowBox);
+        expect(tester.getSize(viewport), const Size(200, 160));
+        await wm.requestMaximized(entry.id, true);
+        await sendEvent(tester, 'set_toplevel_state', 7, protocol,
+            {'visible': true, 'maximized': true});
+
+        // In layout coordinates the old viewport must already cover the
+        // destination. The paint transform then maps that back to the source.
+        final frame = wm.frameRectForWindow(entry);
+        final client =
+            Size(frame.width, frame.height - entry.backendContentInsetTop);
+        Rect projected() {
+          final box = tester.renderObject<RenderBox>(viewport);
+          return Rect.fromPoints(box.localToGlobal(Offset.zero),
+              box.localToGlobal(box.size.bottomRight(Offset.zero)));
+        }
+
+        final before = projected();
+        expect(before.width, closeTo(client.width, 1));
+        expect(before.height, closeTo(client.height, 1));
+        await tester.pump(duration ~/ 3);
+        await commit(client.width.round(), client.height.round());
+        expect(projected().width, closeTo(before.width, 1));
+        expect(projected().height, closeTo(before.height, 1));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+        JdwmBackendSession.shared.dispose();
+      });
+    }
+
     testWidgets(
         '$protocol transitions follow acknowledgements and survive remap',
         (tester) async {

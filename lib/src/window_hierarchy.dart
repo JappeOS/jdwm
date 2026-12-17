@@ -25,8 +25,7 @@ class WindowHierarchy extends StatefulWidget {
 }
 
 class _WindowHierarchyState extends State<WindowHierarchy> {
-  final _closing =
-      <WindowEntryId, ({ClosingFrame frame, int index, int? view})>{};
+  final _closing = <WindowEntryId, ({ClosingFrame frame, int? view})>{};
   late List<WindowEntry> _ordered;
 
   @override
@@ -54,30 +53,26 @@ class _WindowHierarchyState extends State<WindowHierarchy> {
         Window(entry: entry, motions: widget.motions, key: ValueKey(entry.id)),
     ];
     for (final item in _closing.entries) {
-      final index = item.value.index.clamp(0, children.length);
       final frame = item.value.frame;
-      keys.insert(index, null);
-      children.insert(
-          index,
-          Positioned.fill(
-            key: ObjectKey(frame),
-            child: IgnorePointer(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 1, end: 0),
-                duration: kDefaultDuration,
-                curve: Curves.easeInCubic,
-                onEnd: () => setState(() => _remove(item.key)),
-                child: RawImage(image: frame.image, fit: BoxFit.fill),
-                builder: (_, progress, child) => Stack(children: [
-                  Positioned.fromRect(
-                    rect: scaledFrame(frame.rect, progress),
-                    child: Opacity(
-                        opacity: frame.opacity * progress, child: child),
-                  ),
-                ]),
+      keys.add(null);
+      children.add(Positioned.fill(
+        key: ObjectKey(frame),
+        child: IgnorePointer(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 1, end: 0),
+            duration: kDefaultDuration,
+            curve: Curves.easeInCubic,
+            onEnd: () => setState(() => _remove(item.key)),
+            child: RawImage(image: frame.image, fit: BoxFit.fill),
+            builder: (_, progress, child) => Stack(children: [
+              Positioned.fromRect(
+                rect: scaledFrame(frame.rect, progress),
+                child: Opacity(opacity: frame.opacity * progress, child: child),
               ),
-            ),
-          ));
+            ]),
+          ),
+        ),
+      ));
     }
     if (widget.alwaysOnTopWindow case final overlay?) {
       keys.add(null);
@@ -103,11 +98,7 @@ class _WindowHierarchyState extends State<WindowHierarchy> {
 
       final frame = widget.motions.presentations[entry.id]?.closeFrame();
       if (frame != null) {
-        _closing[entry.id] = (
-          frame: frame,
-          index: _ordered.indexOf(entry),
-          view: entry.backendViewId
-        );
+        _closing[entry.id] = (frame: frame, view: entry.backendViewId);
       }
     }
     for (final id in _closing.keys.toList()) {

@@ -9,14 +9,35 @@ import 'window_motion.dart';
 /// Retain stationary window layers, but propagate layout/paint changes to the
 /// stack which owns their visibility masks (including ancestor-only moves).
 class WindowPaintBoundary extends SingleChildRenderObjectWidget {
-  const WindowPaintBoundary({super.key, required super.child});
+  final bool outgoing;
+
+  const WindowPaintBoundary(
+      {super.key, this.outgoing = false, required super.child});
 
   @override
-  RenderRepaintBoundary createRenderObject(BuildContext context) =>
-      _WindowPaintBoundary();
+  _WindowPaintBoundary createRenderObject(BuildContext context) =>
+      _WindowPaintBoundary(outgoing);
+
+  @override
+  void updateRenderObject(
+      BuildContext context, _WindowPaintBoundary renderObject) {
+    renderObject.outgoing = outgoing;
+  }
 }
 
 class _WindowPaintBoundary extends RenderRepaintBoundary {
+  bool _outgoing;
+
+  _WindowPaintBoundary(this._outgoing);
+
+  bool get outgoing => _outgoing;
+
+  set outgoing(bool value) {
+    if (_outgoing == value) return;
+    _outgoing = value;
+    markNeedsPaint();
+  }
+
   @override
   void markNeedsPaint() {
     super.markNeedsPaint();
@@ -114,14 +135,36 @@ class RenderWindowOcclusionStack extends RenderStack
     return null;
   }
 
+  // Keep the registry and hit testing in focus order. Both occlusion and
+  // painting must see outgoing frames above live windows, below overlays.
+  List<int> _paintOrder(List<RenderBox> children) {
+    final order = <int>[];
+    final outgoing = <int>[];
+    for (var i = 0; i < children.length; i++) {
+      final child = children[i];
+      if (child is _WindowPaintBoundary && child.outgoing) {
+        outgoing.add(i);
+      } else {
+        order.add(i);
+      }
+    }
+    if (outgoing.isNotEmpty) {
+      final lastWindow =
+          order.lastIndexWhere((i) => children[i] is _WindowPaintBoundary);
+      order.insertAll(lastWindow + 1, outgoing);
+    }
+    return order;
+  }
+
   @override
   void paintStack(PaintingContext context, Offset offset) {
     final children = getChildrenAsList();
+    final order = _paintOrder(children);
     final needed = WindowPaintRegion(Offset.zero & size);
     final masks = List<List<Rect>>.generate(children.length, (_) => const []);
     final paintedBounds = List<Rect?>.filled(children.length, null);
 
-    for (var i = children.length - 1; i >= 0; i--) {
+    for (final i in order.reversed) {
       final child = children[i];
       // A minimized presentation has already detached its content boundary.
       // Its global key can still refer to an inactive element until frame end.
@@ -156,7 +199,7 @@ class RenderWindowOcclusionStack extends RenderStack
           backdrop.backdropOutset);
     }
 
-    for (var i = 0; i < children.length; i++) {
+    for (final i in order) {
       final child = children[i];
       final bounds = paintedBounds[i] ?? needed.bounds;
       final visible = masks[i]

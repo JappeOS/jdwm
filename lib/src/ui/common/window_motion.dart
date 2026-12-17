@@ -67,8 +67,21 @@ class WindowMotion extends StatefulWidget {
     super.key,
   });
 
+  /// Destination layout while the outer transform interpolates the frame.
+  static Size? transitionSizeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_TransitionSize>()?.size;
+
   @override
   WindowMotionState createState() => WindowMotionState();
+}
+
+class _TransitionSize extends InheritedWidget {
+  final Size? size;
+
+  const _TransitionSize({required this.size, required super.child});
+
+  @override
+  bool updateShouldNotify(_TransitionSize oldWidget) => size != oldWidget.size;
 }
 
 class WindowMotionState extends State<WindowMotion>
@@ -149,7 +162,12 @@ class WindowMotionState extends State<WindowMotion>
           painter: _mesh == null
               ? null
               : _GeniePainter(_mesh!, 1 - _animation.value),
-          child: widget.minimized && _animation.isDismissed ? null : child,
+          child: widget.minimized && _animation.isDismissed
+              ? null
+              : _TransitionSize(
+                  size: _from == null ? null : widget.frame.size,
+                  child: child!,
+                ),
         );
       },
     );
