@@ -11,8 +11,11 @@ import 'window_motion.dart';
 class WindowPaintBoundary extends SingleChildRenderObjectWidget {
   final bool outgoing;
 
-  const WindowPaintBoundary(
-      {super.key, this.outgoing = false, required super.child});
+  const WindowPaintBoundary({
+    super.key,
+    this.outgoing = false,
+    required super.child,
+  });
 
   @override
   _WindowPaintBoundary createRenderObject(BuildContext context) =>
@@ -140,6 +143,7 @@ class RenderWindowOcclusionStack extends RenderStack
   List<int> _paintOrder(List<RenderBox> children) {
     final order = <int>[];
     final outgoing = <int>[];
+
     for (var i = 0; i < children.length; i++) {
       final child = children[i];
       if (child is _WindowPaintBoundary && child.outgoing) {
@@ -148,11 +152,13 @@ class RenderWindowOcclusionStack extends RenderStack
         order.add(i);
       }
     }
+
     if (outgoing.isNotEmpty) {
       final lastWindow =
           order.lastIndexWhere((i) => children[i] is _WindowPaintBoundary);
       order.insertAll(lastWindow + 1, outgoing);
     }
+
     return order;
   }
 

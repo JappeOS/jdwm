@@ -226,14 +226,17 @@ class _WindowState extends State<Window> {
             ),
           ),
         );
+
         final windowContentChild = WindowContentBoundary(
-            key: _frameKey,
-            child: isBackendWindow
-                ? body
-                : Focus(
-                    focusNode: manager?.localFocusNode(entry.id),
-                    child: body,
-                  ));
+          key: _frameKey,
+          child: isBackendWindow
+              ? body
+              : Focus(
+                  focusNode: manager?.localFocusNode(entry.id),
+                  child: body,
+                ),
+        );
+
         if (isBackendDecorated && entry.usesToolbar) {
           _scheduleToolbarMeasure();
         }
@@ -270,38 +273,42 @@ class _WindowState extends State<Window> {
                 rect: alignedWindowRect,
                 child: windowContentChild,
               );
+
         final handleBaseRect =
             manager?.frameRectForWindow(entry) ?? alignedWindowRect;
         final handleRect = handleBaseRect.inflate(_resizingSpacing);
 
         return Positioned.fill(
           child: WindowPaintBoundary(
-              outgoing: entry.minimized,
-              child: WindowMotion(
-                  id: entry.id,
-                  motions: widget.motions,
-                  boundary: _frameKey,
-                  frame: handleBaseRect,
-                  minimized: entry.minimized,
-                  maximized: entry.maximized,
-                  dock: entry.windowDock,
-                  fullscreen: entry.fullscreen,
-                  child: Listener(
-                      onPointerDown: isBackendWindow
-                          ? (event) => manager?.recordWindowPress(entry, event)
-                          : null,
-                      onPointerUp: manager?.releaseWindowPress,
-                      onPointerCancel: manager?.releaseWindowPress,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          contentPositioned,
-                          Positioned.fromRect(
-                            rect: handleRect,
-                            child: resizeHandles,
-                          ),
-                        ],
-                      )))),
+            outgoing: entry.minimized,
+            child: WindowMotion(
+              id: entry.id,
+              motions: widget.motions,
+              boundary: _frameKey,
+              frame: handleBaseRect,
+              minimized: entry.minimized,
+              maximized: entry.maximized,
+              dock: entry.windowDock,
+              fullscreen: entry.fullscreen,
+              child: Listener(
+                onPointerDown: isBackendWindow
+                    ? (event) => manager?.recordWindowPress(entry, event)
+                    : null,
+                onPointerUp: manager?.releaseWindowPress,
+                onPointerCancel: manager?.releaseWindowPress,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    contentPositioned,
+                    Positioned.fromRect(
+                      rect: handleRect,
+                      child: resizeHandles,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         );
       },
     );

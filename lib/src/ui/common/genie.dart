@@ -27,8 +27,11 @@ class GenieMesh {
 
   void paint(Canvas canvas, double progress) {
     deformGenie(positions, source, target, progress);
-    final vertices = ui.Vertices.raw(ui.VertexMode.triangleStrip, positions,
-        textureCoordinates: _uv);
+    final vertices = ui.Vertices.raw(
+      ui.VertexMode.triangleStrip,
+      positions,
+      textureCoordinates: _uv,
+    );
     canvas.drawVertices(vertices, BlendMode.srcOver, _paint);
     vertices.dispose();
   }

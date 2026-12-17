@@ -316,12 +316,13 @@ class _FrameTransform extends SingleChildRenderObjectWidget {
   final double opacity;
   final _GeniePainter? painter;
 
-  const _FrameTransform(
-      {required this.frame,
-      required this.visual,
-      required this.opacity,
-      required this.painter,
-      required super.child});
+  const _FrameTransform({
+    required this.frame,
+    required this.visual,
+    required this.opacity,
+    required this.painter,
+    required super.child,
+  });
 
   @override
   RenderWindowTransform createRenderObject(BuildContext context) =>
@@ -348,7 +349,11 @@ class RenderWindowTransform extends RenderProxyBox {
   bool get alwaysNeedsCompositing => active;
 
   void configure(
-      Rect frame, Rect visual, double opacity, _GeniePainter? painter) {
+    Rect frame,
+    Rect visual,
+    double opacity,
+    _GeniePainter? painter,
+  ) {
     final wasActive = active;
     _painter = painter;
     _alpha = (opacity * 255).round();
