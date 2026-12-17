@@ -11,6 +11,13 @@ import 'window_capture.dart';
 /// Return the item's fully shown bounds in global Flutter logical pixels.
 typedef WindowMinimizeTargetResolver = Rect? Function(WindowEntryId id);
 
+bool windowAnimationsEnabled(BuildContext context) {
+  // The desktop pins Flutter 3.32, which predates TickerMode.valuesOf.
+  // ignore: deprecated_member_use
+  return TickerMode.of(context) &&
+      !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+}
+
 /// Presentation hooks scoped to a single mounted manager.
 class WindowMotions {
   final presentations = <WindowEntryId, WindowMotionState>{};
@@ -95,8 +102,7 @@ class WindowMotionState extends State<WindowMotion>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _enabled = TickerMode.valuesOf(context).enabled &&
-        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    _enabled = windowAnimationsEnabled(context);
 
     final open = widget.motions.opening.remove(widget.id);
     if (!_enabled) {
@@ -328,13 +334,15 @@ class RenderWindowTransform extends RenderProxyBox {
     final wasActive = active;
     _painter = painter;
     _alpha = (opacity * 255).round();
-    _matrix = visual == frame || frame.isEmpty
-        ? null
-        : (Matrix4.identity()
-          ..translateByDouble(visual.left, visual.top, 0, 1)
-          ..scaleByDouble(
-              visual.width / frame.width, visual.height / frame.height, 1, 1)
-          ..translateByDouble(-frame.left, -frame.top, 0, 1));
+    if (visual == frame || frame.isEmpty) {
+      _matrix = null;
+    } else {
+      final sx = visual.width / frame.width;
+      final sy = visual.height / frame.height;
+      _matrix = Matrix4.diagonal3Values(sx, sy, 1)
+        ..setTranslationRaw(
+            visual.left - frame.left * sx, visual.top - frame.top * sy, 0);
+    }
     if (wasActive != active) markNeedsCompositingBitsUpdate();
     if (wasActive || active) markNeedsPaint();
   }

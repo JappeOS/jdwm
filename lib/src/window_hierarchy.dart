@@ -39,8 +39,7 @@ class _WindowHierarchyState extends State<WindowHierarchy> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!TickerMode.valuesOf(context).enabled ||
-        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+    if (!windowAnimationsEnabled(context)) {
       _clear();
     }
   }
