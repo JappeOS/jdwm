@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:jdwm/src/util/flutter_frame_trace.dart';
 import 'package:jdwm/src/util/window_occlusion.dart';
 import 'window_backdrop.dart';
+import 'window_motion.dart';
 
 /// Retain stationary window layers, but propagate layout/paint changes to the
 /// stack which owns their visibility masks (including ancestor-only moves).
@@ -72,6 +73,12 @@ class RenderWindowOcclusionStack extends RenderStack
 
   RenderWindowBackdrop? _backdrop(int index, RenderBox child) {
     if (index >= _contentKeys.length) return null;
+    if (child is _WindowPaintBoundary) {
+      final transform = child.child;
+      if (transform is RenderWindowTransform && transform.active) {
+        return null;
+      }
+    }
     RenderObject? node =
         _contentKeys[index]?.currentContext?.findRenderObject();
     RenderWindowBackdrop? result;
@@ -94,6 +101,8 @@ class RenderWindowOcclusionStack extends RenderStack
       if (result != null &&
           node != result &&
           node is! RenderRepaintBoundary &&
+          node is! RenderWindowTransform &&
+          node is! RenderIgnorePointer &&
           node is! RenderPointerListener &&
           node is! RenderStack &&
           node is! RenderConstrainedBox) {
@@ -114,6 +123,15 @@ class RenderWindowOcclusionStack extends RenderStack
 
     for (var i = children.length - 1; i >= 0; i--) {
       final child = children[i];
+      // A minimized presentation has already detached its content boundary.
+      // Its global key can still refer to an inactive element until frame end.
+      if (child
+          case _WindowPaintBoundary(
+            child: RenderWindowTransform(child: null)
+          )) {
+        continue;
+      }
+
       masks[i] = List.of(needed.rects);
       if (child.size.isEmpty) continue;
       final backdrop = _backdrop(i, child);
@@ -170,7 +188,7 @@ class RenderWindowOcclusionStack extends RenderStack
       for (final rect in visible) {
         path.addRect(rect);
       }
-      
+
       context.pushClipPath(
           true,
           offset,

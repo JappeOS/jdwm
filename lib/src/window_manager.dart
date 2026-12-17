@@ -30,6 +30,7 @@ import 'ui/common/window_command_error.dart';
 import 'window_entry.dart';
 import 'window_metadata.dart';
 import 'window_hierarchy.dart';
+import 'ui/common/window_motion.dart';
 import 'window_registry.dart';
 
 part 'backend_session.dart';
@@ -138,6 +139,7 @@ class WindowManagerState extends State<WindowManager> {
 
   JdwmBackendSession? _session;
   late final WindowRegistry _registry;
+  final _motions = WindowMotions();
   final _active = ValueNotifier<WindowEntryId?>(null);
   late final ValueNotifier<WindowVisibilityState> _visibility;
   final Map<String, GlobalKey> _regionKeys = {};
@@ -166,6 +168,12 @@ class WindowManagerState extends State<WindowManager> {
 
   ValueListenable<WindowEntryId?> get activeWindowId => _active;
   ValueListenable<WindowVisibilityState> get visibility => _visibility;
+
+  /// Registers a source of global logical dock item bounds. The newest
+  /// resolver with a usable rectangle wins. Call the result to unregister.
+  VoidCallback registerMinimizeTargetResolver(
+          WindowMinimizeTargetResolver resolver) =>
+      _motions.register(resolver);
 
   void recordWindowPress(WindowEntry entry, PointerDownEvent event) =>
       _interaction.press(entry, event);
@@ -337,7 +345,7 @@ class WindowManagerState extends State<WindowManager> {
 
   void _initZenithBackend() {
     _session!._attach(this);
-    
+
     // Flutter owns the frame scheduler of the mounted scope. Keep session
     // providers on their parent container so a pending disposal still runs
     // when the widget that scheduled its frame is unmounted.
@@ -774,6 +782,7 @@ class WindowManagerState extends State<WindowManager> {
         }
       });
     }
+    _motions.opening.add(entry.id);
     _registry.register(entry);
     _geometry.bind(entry);
     _notifyWindowStateListeners();
@@ -1018,6 +1027,7 @@ class WindowManagerState extends State<WindowManager> {
     if (monitor != null) entry.monitorId = monitor.id;
     setClientCursor(SystemMouseCursors.grabbing, position);
     final restore = entry.maximized && previousOrigin == null;
+    _motions.presentations[entry.id]?.interact(restoring: restore);
     final origin = _geometry.move(entry, delta, position, previousOrigin);
     if (restore) {
       reportWindowCommand(
@@ -1041,6 +1051,7 @@ class WindowManagerState extends State<WindowManager> {
 
   void resizeFromDrag(
       WindowEntry entry, Rect start, Offset delta, ResizeEdge edge) {
+    _motions.presentations[entry.id]?.interact();
     final target = _geometry.resizeBounds(start, entry.minSize, delta, edge);
     if (entry.backendViewId == null) {
       entry.windowRect = target;
@@ -1150,7 +1161,9 @@ class WindowManagerState extends State<WindowManager> {
                 visible: _paintWindows,
                 inputEnabled: windowsVisible,
                 child: Stack(children: [
-                  Positioned.fill(child: WindowHierarchy(registry: _registry)),
+                  Positioned.fill(
+                      child: WindowHierarchy(
+                          registry: _registry, motions: _motions)),
                   if (widget.enableZenithBackend) const PopupStack(),
                 ]),
               ),

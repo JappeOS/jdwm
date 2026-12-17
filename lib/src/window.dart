@@ -13,6 +13,7 @@ import 'package:jdwm/src/ui/common/window_backdrop.dart';
 import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 
 import 'ui/common/window_capture.dart';
+import 'ui/common/window_motion.dart';
 import 'window_manager.dart';
 import 'window_entry.dart';
 import 'window_resize_gesture_detector.dart';
@@ -40,10 +41,12 @@ class TitlebarDragCallbacks extends InheritedWidget {
 
 class Window extends StatefulWidget {
   final WindowEntry entry;
+  final WindowMotions motions;
 
   const Window({
     required super.key,
     required this.entry,
+    required this.motions,
   });
 
   @override
@@ -57,6 +60,7 @@ class Window extends StatefulWidget {
 class _WindowState extends State<Window> {
   static const double _resizingSpacing = 8;
 
+  final GlobalKey _frameKey = GlobalKey();
   final GlobalKey _mainContainerKey = GlobalKey();
   final GlobalKey _toolbarMeasureKey = GlobalKey();
   Offset? _lastDragGlobalPosition;
@@ -149,8 +153,6 @@ class _WindowState extends State<Window> {
       builder: (context, child) {
         final entry = provider_pkg.Provider.of<WindowEntry>(context);
 
-        if (entry.minimized) return const SizedBox.shrink();
-
         final manager = WindowManager.of(context);
         final windowRect =
             manager?.targetRectForWindow(entry) ?? entry.windowRect;
@@ -212,12 +214,14 @@ class _WindowState extends State<Window> {
             ),
           ),
         );
-        final windowContentChild = isBackendWindow
-            ? body
-            : Focus(
-                focusNode: manager?.localFocusNode(entry.id),
-                child: body,
-              );
+        final windowContentChild = WindowContentBoundary(
+            key: _frameKey,
+            child: isBackendWindow
+                ? body
+                : Focus(
+                    focusNode: manager?.localFocusNode(entry.id),
+                    child: body,
+                  ));
         if (isBackendDecorated && entry.usesToolbar) {
           _scheduleToolbarMeasure();
         }
@@ -260,22 +264,31 @@ class _WindowState extends State<Window> {
 
         return Positioned.fill(
           child: WindowPaintBoundary(
-              child: Listener(
-                  onPointerDown: isBackendWindow
-                      ? (event) => manager?.recordWindowPress(entry, event)
-                      : null,
-                  onPointerUp: manager?.releaseWindowPress,
-                  onPointerCancel: manager?.releaseWindowPress,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      contentPositioned,
-                      Positioned.fromRect(
-                        rect: handleRect,
-                        child: resizeHandles,
-                      ),
-                    ],
-                  ))),
+              child: WindowMotion(
+                  id: entry.id,
+                  motions: widget.motions,
+                  boundary: _frameKey,
+                  frame: handleBaseRect,
+                  minimized: entry.minimized,
+                  maximized: entry.maximized,
+                  dock: entry.windowDock,
+                  fullscreen: entry.fullscreen,
+                  child: Listener(
+                      onPointerDown: isBackendWindow
+                          ? (event) => manager?.recordWindowPress(entry, event)
+                          : null,
+                      onPointerUp: manager?.releaseWindowPress,
+                      onPointerCancel: manager?.releaseWindowPress,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          contentPositioned,
+                          Positioned.fromRect(
+                            rect: handleRect,
+                            child: resizeHandles,
+                          ),
+                        ],
+                      )))),
         );
       },
     );

@@ -26,6 +26,23 @@ class RenderWindowContent extends RenderRepaintBoundary {
       !size.isEmpty &&
       layer?.attached == true;
 
+  /// Use the most recently painted layer, even if a pending client update
+  /// has already invalidated layout. OffsetLayer includes the shadow outside
+  /// the frame's layout bounds and queues rasterization before surface detach.
+  ui.Image? snapshot(double pixelRatio, double outset) {
+    final current = layer;
+    if (current is! OffsetLayer ||
+        !current.attached ||
+        !hasSize ||
+        size.isEmpty ||
+        !current.supportsRasterization()) {
+      return null;
+    }
+
+    return current.toImageSync((Offset.zero & size).inflate(outset),
+        pixelRatio: pixelRatio);
+  }
+
   Future<Uint8List?> capture(bool Function() current,
       {Future<Uint8List?> Function(ui.Image) encode =
           encodeWindowImage}) async {
