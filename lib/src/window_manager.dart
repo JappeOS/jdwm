@@ -561,10 +561,7 @@ class WindowManagerState extends State<WindowManager> {
           entry.minimized = !next;
           _inventory._updateMonitor();
           if (!next) _focusSuccessor(entry);
-          if (next && _restoreFocus == entry.id) {
-            _restoreFocus = null;
-            requestFocus(entry);
-          }
+          if (next) _focusAfterRestore(entry);
           _notifyWindowStateListeners();
         },
         fireImmediately: true,
@@ -902,9 +899,19 @@ class WindowManagerState extends State<WindowManager> {
 
     final entry = _registry.lookup(id);
     if (entry == null) return;
-    _restoreFocus = entry.minimized && entry.backendViewId != null ? id : null;
-    await requestRestore(id);
-    if (mounted) requestFocus(entry);
+    if (!entry.minimized) {
+      requestFocus(entry);
+      return;
+    }
+
+    _restoreFocus = id;
+    try {
+      await requestRestore(id);
+    } catch (_) {
+      if (_restoreFocus == id) _restoreFocus = null;
+      rethrow;
+    }
+    if (mounted && entry.backendViewId == null) _focusAfterRestore(entry);
   }
 
   void activateWindow(WindowEntry entry) {
@@ -921,10 +928,24 @@ class WindowManagerState extends State<WindowManager> {
   }
 
   void _removeEntry(WindowEntry entry) {
+    if (_restoreFocus == entry.id) _restoreFocus = null;
     _registry.remove(entry);
     _focusSuccessor(entry);
     _localFocus.remove(entry.id)?.dispose();
     _notifyWindowStateListeners();
+  }
+
+  void _focusAfterRestore(WindowEntry entry) {
+    if (_restoreFocus != entry.id) return;
+
+    // Raise before painting so the restored frame can be captured. Its focus
+    // node is detached or still under ExcludeFocus until that frame builds.
+    _raiseWindow(entry);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _restoreFocus != entry.id) return;
+      _restoreFocus = null;
+      requestFocus(entry);
+    });
   }
 
   void _focusSuccessor(WindowEntry lost) {
@@ -968,8 +989,7 @@ class WindowManagerState extends State<WindowManager> {
       return;
     }
     if (_restoreFocus != entry.id) _restoreFocus = null;
-    final changed = _registry.raise(entry);
-    if (changed) FlutterFrameTrace.focusChanged();
+    _raiseWindow(entry);
 
     final viewId = entry.backendViewId;
     final node = viewId == null
@@ -978,10 +998,13 @@ class WindowManagerState extends State<WindowManager> {
             ?.read(surfacePresentationProvider(viewId))
             .focusNode;
     if (node != null && !node.hasFocus) node.requestFocus();
-    if (changed) {
-      _geometry.publishMaximize(entry);
-      _notifyWindowStateListeners();
-    }
+  }
+
+  void _raiseWindow(WindowEntry entry) {
+    if (!_registry.raise(entry)) return;
+    FlutterFrameTrace.focusChanged();
+    _geometry.publishMaximize(entry);
+    _notifyWindowStateListeners();
   }
 
   /// Mapped client view IDs, from back to front. Shell-owned windows are omitted.

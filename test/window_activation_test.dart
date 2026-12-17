@@ -114,6 +114,61 @@ void main() {
   });
 
   for (final protocol in ['xdg', 'xwayland']) {
+    for (final settled in [true, false]) {
+      testWidgets(
+          '$protocol dock activation focuses a window '
+          '${settled ? 'after' : 'during'} minimization', (tester) async {
+        final calls = <MethodCall>[];
+        final wm = (await mountManager(tester, calls)).currentState!;
+        wm.registerMinimizeTargetResolver(
+            (_) => const Rect.fromLTWH(320, 450, 40, 40));
+        for (final id in [1, 2]) {
+          await sendEvent(tester, 'commit_toplevel_surface', id, protocol,
+              {'x': 0, 'y': 0, 'width': 240, 'height': 180});
+          await sendEvent(tester, 'map_toplevel_surface', id, protocol);
+        }
+        await tester.pumpAndSettle();
+
+        final entry = wm.clientWindow(2)!;
+        final container = riverpod.ProviderScope.containerOf(
+            tester.element(find.byType(XdgToplevelSurface).last),
+            listen: false);
+        Future<void> visible(bool value) => sendEvent(
+            tester,
+            'set_toplevel_state',
+            2,
+            protocol,
+            {'visible': value, 'maximized': false});
+        await wm.requestMinimize(entry.id);
+        await visible(false);
+        if (settled) {
+          await tester.pumpAndSettle();
+        } else {
+          await tester.pump(shadcn.kDefaultDuration ~/ 2);
+        }
+        expect(wm.activeWindowId.value, wm.clientWindow(1)!.id);
+        calls.clear();
+        wm.activateWindow(entry);
+        await tester.pump();
+        expect(wm.activeWindowId.value, wm.clientWindow(1)!.id);
+        await visible(true);
+        await tester.pumpAndSettle();
+        expect(wm.activeWindowId.value, entry.id);
+        expect(
+            container.read(surfacePresentationProvider(2)).focusNode.hasFocus,
+            isTrue);
+        expect(wm.managedWindowInfo(2)!.value.focused, isTrue);
+        expect(
+            calls.where((call) =>
+                call.method == 'activate_window' &&
+                call.arguments[0] == 2 &&
+                call.arguments[1] == true),
+            hasLength(1));
+        await tester.pumpWidget(const SizedBox());
+        JdwmBackendSession.shared.dispose();
+      });
+    }
+
     testWidgets('$protocol activation restores a minimized topmost window',
         (tester) async {
       final calls = <MethodCall>[];
