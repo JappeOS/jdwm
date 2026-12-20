@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include "output.hpp"
 #include "input/keyboard.hpp"
+#include "input/system_keymap.hpp"
 #include "input/client_input_gate.hpp"
 #include "input/pointer.hpp"
 #include "input/touch.hpp"
@@ -140,6 +141,7 @@ public:
 	std::unique_ptr<ZenithPointer> pointer;
 	wlr_pointer_constraint_v1* active_pointer_constraint = nullptr;
 	wl_listener active_pointer_constraint_destroy{};
+	std::unique_ptr<SystemKeymap> system_keymap;
 	std::list<std::unique_ptr<ZenithKeyboard>> keyboards{};
 	std::list<std::unique_ptr<ZenithTouchDevice>> touch_devices{};
 	std::unordered_set<ZenithTextInput*> text_inputs{};

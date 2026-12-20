@@ -14,14 +14,7 @@ extern "C" {
 
 ZenithKeyboard::ZenithKeyboard(ZenithServer* server, wlr_input_device* device)
 	  : server(server), device(device) {
-	/* We need to prepare an XKB keymap and assign it to the keyboard. This
-	 * assumes the defaults (e.g. layout = "us"). */
-	xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	xkb_keymap* keymap = xkb_keymap_new_from_names(context, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);
-
-	wlr_keyboard_set_keymap(wlr_keyboard_from_input_device(device), keymap);
-	xkb_keymap_unref(keymap);
-	xkb_context_unref(context);
+	wlr_keyboard_set_keymap(wlr_keyboard_from_input_device(device), server->system_keymap->get());
 	wlr_keyboard_set_repeat_info(wlr_keyboard_from_input_device(device), 25, 300);
 
 	/* Here we set up listeners for keyboard events. */

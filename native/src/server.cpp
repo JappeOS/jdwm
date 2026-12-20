@@ -548,6 +548,7 @@ void ZenithServer::initialize() {
 	};
 
 	auto* event_loop = wl_display_get_event_loop(display);
+	system_keymap = std::make_unique<SystemKeymap>(*this, event_loop);
 	queue_source = wl_event_loop_add_fd(event_loop, callable_queue.get_fd(), WL_EVENT_READABLE, callable_queue_function, nullptr);
 	if (!queue_source) throw std::runtime_error("could not attach native callback queue");
 
@@ -657,6 +658,7 @@ void ZenithServer::shutdown() {
 	if (cleanup_started)
 		return;
 	cleanup_started = true;
+	system_keymap.reset();
 	shutting_down.store(true, std::memory_order_release);
 	wlr_log(WLR_INFO, "zenith: stopping Flutter");
 	if (embedder_state) embedder_state->stop_engine();
