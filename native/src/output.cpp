@@ -11,6 +11,7 @@
 #include "output/presentation_timing.hpp"
 #include "output/frame_timing_trace.hpp"
 #include "output/frame_selection.hpp"
+#include "output/cursor_repaint.hpp"
 #include "util/egl/gl_context_lock.hpp"
 #include <unistd.h>
 #include <atomic>
@@ -76,16 +77,6 @@ ZenithOutput::ZenithOutput(struct wlr_output* wlr_output)
 	}
 }
 
-static bool software_cursor_active(wlr_output* wlr_output) {
-	struct wlr_output_cursor* cur;
-	wl_list_for_each(cur, &wlr_output->cursors, link) {
-		if (cur->enabled && cur->visible && wlr_output->hardware_cursor != cur) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static int visible_cursor_count(wlr_output* wlr_output) {
 	int count = 0;
 	struct wlr_output_cursor* cur;
@@ -99,7 +90,7 @@ static int visible_cursor_count(wlr_output* wlr_output) {
 
 static void log_cursor_mode_transition(ZenithOutput* output) {
 	wlr_output* wlr_output = output->wlr_output;
-	bool software_active = software_cursor_active(wlr_output);
+	bool software_active = zenith::render::software_cursor_active(*wlr_output);
 	if (output->cursor_mode_logged && output->last_software_cursor_active == software_active) {
 		return;
 	}
@@ -319,8 +310,11 @@ void output_frame(wl_listener* listener, void* data) {
 		wl_event_source_timer_update(output->schedule_frame_timer, 1);
 		return;
 	}
-	const bool cursor_repaint_requested =
-		output->cursor_frame_pending || software_cursor_active(output->wlr_output);
+
+	const bool cursor_repaint_requested = zenith::render::cursor_needs_repaint(
+		*output->wlr_output,
+		output->cursor_frame_pending);
+
 	const bool source_ready = source_slot->is_ready_nonblocking();
 	zenith::render::trace_frame_sample("source-fence", output->wlr_output->name, 0, !source_ready);
 	if (!source_ready) {
@@ -407,8 +401,8 @@ void output_frame(wl_listener* listener, void* data) {
 		: !damage.empty();
 
 	const bool force_present = !same_generation || output->last_scene_buffer == nullptr ||
-		source_mapping_changed || output->cursor_frame_pending || output->cursor_cleanup_pending ||
-		output->scene_commit_pending || software_cursor_active(output->wlr_output);
+		source_mapping_changed || cursor_repaint_requested || output->cursor_cleanup_pending ||
+		output->scene_commit_pending;
 
 	if (!force_present && !output_region_damaged) {
 		output->last_presented_source_serial = std::max(output->last_presented_source_serial, source_frame_serial);
@@ -549,7 +543,7 @@ int vsync_callback(void* data, struct wlr_output* timing_output) {
 		zenith::render::trace_frame_sample("vsync-request", driver->wlr_output->name, 0, false);
 		embedder_state->on_vsync(*dispatch.baton, now, dispatch.target_ns);
 	}
-	
+
 	return 0;
 }
 
