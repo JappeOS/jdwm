@@ -11,7 +11,7 @@ struct ZenithToplevel {
 	virtual ~ZenithToplevel() = default;
 
 	virtual void focus(bool focus) const = 0;
-	virtual void maximize(bool value) const = 0;
+	virtual void maximize(bool value) = 0;
 	virtual void resize(size_t width, size_t height) const = 0;
 	virtual void request_close() const = 0;
 

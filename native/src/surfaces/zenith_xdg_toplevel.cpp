@@ -9,7 +9,8 @@ extern "C" {
 
 ZenithXdgToplevel::ZenithXdgToplevel(wlr_xdg_toplevel* xdg_toplevel,
                                      std::shared_ptr<ZenithXdgSurface> zenith_xdg_surface)
-	  : xdg_toplevel{xdg_toplevel}, zenith_xdg_surface(std::move(zenith_xdg_surface)) {
+	  : xdg_toplevel{xdg_toplevel}, zenith_xdg_surface(std::move(zenith_xdg_surface)),
+	    resize_state(xdg_toplevel) {
 
 	// In wlroots 0.19+, we cannot call set_size/set_maximized before the
 	// surface's initial commit. Defer to the commit/map handlers instead.
@@ -21,6 +22,13 @@ ZenithXdgToplevel::ZenithXdgToplevel(wlr_xdg_toplevel* xdg_toplevel,
 
 	commit.notify = zenith_xdg_toplevel_commit;
 	wl_signal_add(&xdg_toplevel->base->surface->events.commit, &commit);
+
+	ack_configure.notify = [](wl_listener* listener, void* data) {
+		ZenithXdgToplevel* self = wl_container_of(listener, self, ack_configure);
+		auto* configure = static_cast<wlr_xdg_surface_configure*>(data);
+		self->resize_state.acknowledge(configure->serial);
+	};
+	wl_signal_add(&xdg_toplevel->base->events.ack_configure, &ack_configure);
 
 	wlr_log(WLR_INFO, "zenith: Created xdg_toplevel, pending_maximize=%d", pending_maximize);
 
@@ -92,6 +100,7 @@ void zenith_xdg_toplevel_destroy(wl_listener* listener, void* data) {
 
 	// wlroots emits toplevel->events.destroy and then asserts all listener
 	// lists are empty, so detach every toplevel listener here.
+	wl_list_remove(&zenith_xdg_toplevel->ack_configure.link);
 	wl_list_remove(&zenith_xdg_toplevel->request_fullscreen.link);
 	wl_list_remove(&zenith_xdg_toplevel->request_maximize.link);
 	wl_list_remove(&zenith_xdg_toplevel->request_minimize.link);
@@ -107,6 +116,9 @@ void zenith_xdg_toplevel_commit(wl_listener* listener, void* data) {
 	wlr_xdg_surface* xdg_surface = zenith_xdg_toplevel->xdg_toplevel->base;
 	/*wlr_log(WLR_INFO, "zenith: toplevel commit, initial_commit=%d, initialized=%d, configured=%d",
 	        xdg_surface->initial_commit, xdg_surface->initialized, xdg_surface->configured);*/
+	if (xdg_surface->initial_commit) {
+		zenith_xdg_toplevel->resize_state.reset();
+	}
 	if (!xdg_surface->configured) {
 		// Apply any pending decoration mode before the initial configure.
 		// Clients like Chromium send request_mode before the first commit, so
@@ -192,19 +204,8 @@ void ZenithXdgToplevel::focus(bool focus) const {
 	}
 }
 
-void ZenithXdgToplevel::maximize(bool value) const {
-	if (xdg_toplevel->base->initialized) {
-		if (value) {
-			auto* server = ZenithServer::instance();
-			const auto target = maximize_target.value_or(server->max_window_size);
-			wlr_xdg_toplevel_set_size(
-				xdg_toplevel,
-				target.width,
-				target.height
-			);
-		}
-		wlr_xdg_toplevel_set_maximized(xdg_toplevel, value);
-	}
+void ZenithXdgToplevel::maximize(bool value) {
+	resize_state.maximize(value, maximize_target.value_or(ZenithServer::instance()->max_window_size));
 }
 
 void ZenithXdgToplevel::resize(size_t width, size_t height) const {
@@ -233,18 +234,7 @@ void zenith_xdg_toplevel_request_maximize(wl_listener* listener, void* data) {
 	ZenithXdgToplevel* zenith_xdg_toplevel = wl_container_of(listener, zenith_xdg_toplevel, request_maximize);
 	wlr_xdg_toplevel* toplevel = zenith_xdg_toplevel->xdg_toplevel;
 	size_t id = zenith_xdg_toplevel->zenith_xdg_surface->zenith_surface->id;
-	if (toplevel->base->initialized) {
-		if (toplevel->requested.maximized) {
-			auto* server = ZenithServer::instance();
-			const auto target = zenith_xdg_toplevel->maximize_target.value_or(server->max_window_size);
-			wlr_xdg_toplevel_set_size(
-				toplevel,
-				target.width,
-				target.height
-			);
-		}
-		wlr_xdg_toplevel_set_maximized(toplevel, toplevel->requested.maximized);
-	}
+	zenith_xdg_toplevel->maximize(toplevel->requested.maximized);
 	ZenithServer::instance()->embedder_state->set_window_state(
 		id,
 		toplevel->requested.maximized,

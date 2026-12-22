@@ -52,7 +52,7 @@ struct ZenithXwaylandToplevel : public ZenithToplevel {
 	void emit_commit() const;
 
 	void focus(bool focus) const override;
-	void maximize(bool value) const override;
+	void maximize(bool value) override;
 	void resize(size_t width, size_t height) const override;
 	void request_close() const override;
 	void set_visible(bool value) override;

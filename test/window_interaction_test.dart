@@ -6,6 +6,47 @@ import 'package:jdwm/jdwm.dart';
 import 'window_activation_test.dart' show mountManager, sendEvent;
 
 void main() {
+  testWidgets('a client edge resize ends on release or cancellation',
+      (tester) async {
+    final calls = <MethodCall>[];
+    final key = await mountManager(tester, calls);
+    await sendEvent(tester, 'map_toplevel_surface', 1, 'xdg');
+    final entry = key.currentState!.clientWindow(1)!;
+    entry.windowRect = const Rect.fromLTWH(150, 100, 240, 160);
+    await tester.pump();
+
+    for (final cancel in [false, true]) {
+      final pointer = await tester
+          .startGesture(entry.windowRect.centerRight + const Offset(3, 0));
+      calls.clear();
+      await sendEvent(tester, 'interactive_resize', 1, 'xdg', {'edge': 8});
+      await pointer.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await pointer.moveBy(const Offset(15, 0));
+      await tester.pump();
+      if (cancel) {
+        await pointer.cancel();
+      } else {
+        await pointer.up();
+      }
+      await tester.pump();
+
+      final states = calls.where((c) => c.method == 'set_window_resizing');
+      expect(states.map((c) => c.arguments), [
+        {'view_id': 1, 'resizing': true},
+        {'view_id': 1, 'resizing': false},
+      ]);
+      final sizes = calls.where((c) => c.method == 'resize_window');
+      expect(sizes.map((c) => c.arguments['width']), [260, 275]);
+      expect(calls.indexOf(states.first), lessThan(calls.indexOf(sizes.first)));
+      expect(
+          calls.indexOf(states.last), greaterThan(calls.indexOf(sizes.last)));
+    }
+
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
   testWidgets('only the pressed client moves and a drag leaves inventory quiet',
       (tester) async {
     final calls = <MethodCall>[];
@@ -38,6 +79,7 @@ void main() {
     expect(summaryChanges, 0);
 
     await pointer.cancel();
+    expect(calls.where((c) => c.method == 'set_window_resizing'), isEmpty);
     await sendEvent(tester, 'interactive_move', 50, 'xdg');
     await sendEvent(tester, 'set_window_metadata', 1, 'xdg',
         {'wm_class': 'test', 'revision': 1});

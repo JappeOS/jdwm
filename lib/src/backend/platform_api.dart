@@ -354,6 +354,13 @@ class PlatformApi extends _$PlatformApi {
     });
   }
 
+  Future<void> setWindowResizing(int viewId, bool resizing) {
+    return state.platform.invokeMethod('set_window_resizing', {
+      'view_id': viewId,
+      'resizing': resizing,
+    });
+  }
+
   Future<void> resizeWindow(
     int viewId,
     int width,

@@ -331,6 +331,8 @@ void EmbedderState::register_platform_api() {
 				  pointer_exit(server, call, std::move(result));
 			  } else if (method_name == "close_window") {
 				  close_window(server, call, std::move(result));
+			  } else if (method_name == "set_window_resizing") {
+				  set_window_resizing(server, call, std::move(result));
 			  } else if (method_name == "resize_window") {
 				  resize_window(server, call, std::move(result));
 			  } else if (method_name == "maximize_window") {

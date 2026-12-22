@@ -1,6 +1,7 @@
 #pragma once
 
 #include "zenith_xdg_surface.hpp"
+#include "xdg_resize_state.hpp"
 #include "zenith_toplevel.hpp"
 
 extern "C" {
@@ -15,12 +16,14 @@ struct ZenithXdgToplevel : public ZenithToplevel {
 	std::shared_ptr<ZenithXdgSurface> zenith_xdg_surface;
 	bool is_visible = true;
 	bool pending_maximize = false;
+	XdgResizeState resize_state;
 
 	~ZenithXdgToplevel();
 
 	/* callbacks */
 	wl_listener destroy = {};
 	wl_listener commit = {};
+	wl_listener ack_configure = {};
 	wl_listener request_fullscreen = {};
 	wl_listener request_maximize = {};
 	wl_listener request_minimize = {};
@@ -31,7 +34,7 @@ struct ZenithXdgToplevel : public ZenithToplevel {
 
 	void focus(bool focus) const override;
 
-	void maximize(bool value) const override;
+	void maximize(bool value) override;
 
 	void resize(size_t width, size_t height) const override;
 

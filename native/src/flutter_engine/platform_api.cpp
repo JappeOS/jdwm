@@ -280,6 +280,22 @@ void close_window(ZenithServer* server,
 	result->Success();
 }
 
+void set_window_resizing(ZenithServer* server,
+                         const flutter::MethodCall<>& call,
+                         std::unique_ptr<flutter::MethodResult<>>&& result) {
+	const auto& args = std::get<flutter::EncodableMap>(call.arguments()[0]);
+	const size_t view_id = args.at(flutter::EncodableValue("view_id")).LongValue();
+	const bool resizing = std::get<bool>(args.at(flutter::EncodableValue("resizing")));
+
+	server->callable_queue.enqueue([server, view_id, resizing] {
+		auto it = server->xdg_toplevels.find(view_id);
+		if (it != server->xdg_toplevels.end()) {
+			it->second->resize_state.set_resizing(resizing);
+		}
+	});
+	result->Success();
+}
+
 void resize_window(ZenithServer* server,
                    const flutter::MethodCall<>& call,
                    std::unique_ptr<flutter::MethodResult<>>&& result) {

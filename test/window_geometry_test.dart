@@ -163,10 +163,18 @@ void main() {
       manager.resizeClient(first, const Size(230, 195), ResizeEdge.topLeft);
       manager.finishClientResize(first, cancel: false);
       expect(resizes(), hasLength(1));
+      Iterable<bool> resizeStates() => calls
+          .where((c) => c.method == 'set_window_resizing')
+          .map((c) => c.arguments['resizing'] as bool);
+      expect(resizeStates(), protocol == 'xdg' ? [true] : isEmpty);
       reply.complete();
       reply = null;
       await tester.pump();
       expect(resizes().map((c) => c.arguments['width']), [210, 230]);
+      expect(resizeStates(), protocol == 'xdg' ? [true, false] : isEmpty);
+      if (protocol == 'xdg') {
+        expect(calls.last.method, 'set_window_resizing');
+      }
       await sendEvent(tester, 'commit_toplevel_surface', 1, protocol,
           {'x': 0, 'y': 0, 'width': 230, 'height': 195});
       expect(first.windowRect, const Rect.fromLTWH(70, 85, 230, 195));

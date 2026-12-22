@@ -361,7 +361,11 @@ class _WindowGeometry {
           (rect) => api!.resizeWindow(
               entry.backendViewId!, rect.width.round(), rect.height.round(),
               x: rect.left, y: rect.top),
-          entry.id));
+          entry.id,
+          onResizing: api!.isXwaylandView(entry.backendViewId!)
+              ? null
+              : (value) =>
+                  api!.setWindowResizing(entry.backendViewId!, value)));
 
   MonitorConfig? _monitorForEntry(WindowEntry entry) {
     final monitors = this.monitors;
@@ -598,7 +602,7 @@ class _WindowGeometry {
     final delta = _computeWindowOffset(edge, start.size, size);
     final inset = entry.usesToolbar ? entry.backendContentInsetTop : 0.0;
     final origin = start.topLeft + delta + Offset(0, inset);
-    target.edge = edge;
+    target.begin(edge);
     target.request(origin & size,
         throttle: api!.isXwaylandView(entry.backendViewId!));
   }
@@ -659,6 +663,7 @@ class _DragRestore {
 class _ResizeDelivery {
   final Future<void> Function(Rect) send;
   final WindowEntryId id;
+  final Future<void> Function(bool)? onResizing;
   _DragRestore? restore;
   Rect? desired;
   Rect? failed;
@@ -670,10 +675,16 @@ class _ResizeDelivery {
   bool _busy = false;
   bool _disposed = false;
   bool _throttle = false;
+  bool _resizing = false;
   final _clock = Stopwatch();
   Timer? _timer;
 
-  _ResizeDelivery(this.send, this.id);
+  _ResizeDelivery(this.send, this.id, {this.onResizing});
+
+  void begin(ResizeEdge edge) {
+    this.edge = edge;
+    _setResizing(true);
+  }
 
   void request(Rect rect, {bool throttle = false}) {
     desired = Rect.fromLTWH(rect.left.roundToDouble(), rect.top.roundToDouble(),
@@ -699,6 +710,7 @@ class _ResizeDelivery {
     } else {
       _flush();
     }
+    if (_pending == null) _setResizing(false);
   }
 
   void clearAnchor() {
@@ -710,6 +722,13 @@ class _ResizeDelivery {
   void dispose() {
     _disposed = true;
     finish(cancel: true);
+  }
+
+  void _setResizing(bool value) {
+    final notify = onResizing;
+    if (notify == null || _resizing == value) return;
+    _resizing = value;
+    reportWindowCommand('resize state', id, notify(value));
   }
 
   Future<void> _flush({bool intervalElapsed = false}) async {
@@ -753,6 +772,9 @@ class _ResizeDelivery {
     } finally {
       _busy = false;
       if (_pending != null) _flush();
+      // A release can arrive while a previous channel call is outstanding.
+      // Queue the end only after the last coalesced size has been submitted.
+      if ((ended || edge == null) && _pending == null) _setResizing(false);
     }
   }
 }

@@ -225,7 +225,7 @@ void ZenithXwaylandToplevel::focus(bool focus_value) const {
 	wlr_xwayland_surface_activate(xwayland_surface, false);
 }
 
-void ZenithXwaylandToplevel::maximize(bool value) const {
+void ZenithXwaylandToplevel::maximize(bool value) {
 	if (!managed()) {
 		return;
 	}
@@ -241,8 +241,7 @@ void ZenithXwaylandToplevel::maximize(bool value) const {
 		);
 	}
 	wlr_xwayland_surface_set_maximized(xwayland_surface, value, value);
-	auto* mutable_self = const_cast<ZenithXwaylandToplevel*>(this);
-	mutable_self->is_maximized = value;
+	is_maximized = value;
 }
 
 void ZenithXwaylandToplevel::resize(size_t width, size_t height) const {
