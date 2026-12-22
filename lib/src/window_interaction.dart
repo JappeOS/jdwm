@@ -20,9 +20,12 @@ class _WindowInteraction {
   }
 
   void release(PointerEvent event) {
-    _pressed.remove(event.pointer);
+    final pressed = _pressed.remove(event.pointer);
     if (_pointer == event.pointer) {
       _finish(event is PointerCancelEvent, event.position);
+    } else if (event is PointerCancelEvent && pressed != null) {
+      // A JDWM titlebar drag has no native pointer route.
+      manager._geometry.finishMove(pressed, null);
     }
   }
 
@@ -90,7 +93,9 @@ class _WindowInteraction {
     _owner = null;
     if (_edge != null) {
       manager.finishClientResize(owner, cancel: cancelled);
-    } else if (!cancelled) {
+    } else if (cancelled) {
+      manager._geometry.finishMove(owner, null);
+    } else {
       manager.finishWindowMove(owner, position);
     }
     owner.backendInteractiveResizeEdge = null;

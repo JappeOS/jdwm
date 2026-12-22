@@ -82,6 +82,7 @@ class _WindowGeometry {
       entry.restoreRectAfterDock = entry.windowRect;
       entry.restoreMonitorIdAfterDock = entry.monitorId;
     }
+    cancelRestore(entry);
     entry.windowDock = dock;
     syncBackendWindowGeometry(entry);
     return false;
@@ -97,6 +98,16 @@ class _WindowGeometry {
         entry.windowDock != WindowDock.normal;
     final restoreRect = entry.restoreRectAfterMaximize;
     final dockRestoreRect = entry.restoreRectAfterDock;
+    if (previousOrigin == null) cancelRestore(entry);
+    if (leavingMaximized &&
+        restoreRect != null &&
+        entry.backendViewId != null) {
+      _delivery(entry).restore = _DragRestore(
+        entry.windowRect.size,
+        _maximize[entry.id]?.size,
+      );
+    }
+
     final dragWindowSize = (entry.maximized && restoreRect != null)
         ? restoreRect.size
         : (entry.windowDock != WindowDock.normal && dockRestoreRect != null)
@@ -143,6 +154,33 @@ class _WindowGeometry {
     return base.topLeft;
   }
 
+  // The pointer can be released before the backend clears maximized. Defer
+  // edge detection until the floating geometry has actually been restored.
+  bool finishMove(WindowEntry entry, Offset? position) {
+    final restore = _dispatch[entry.id]?.restore;
+    if (restore == null) return true;
+    restore.moving = false;
+    if (entry.maximized) {
+      restore.drop = position;
+      return false;
+    }
+
+    // Flush the final position if the last buffer invalidated the sent size.
+    syncBackendWindowGeometry(entry);
+    return true;
+  }
+
+  Offset? takeDeferredDrop(WindowEntry entry) {
+    final restore = _dispatch[entry.id]?.restore;
+    final drop = restore?.drop;
+    restore?.drop = null;
+    return drop;
+  }
+
+  void cancelRestore(WindowEntry entry) {
+    _dispatch[entry.id]?.restore = null;
+  }
+
   void observe(
     WindowEntry entry, {
     required Size? previousSize,
@@ -158,6 +196,24 @@ class _WindowGeometry {
 
     final delivery = _dispatch[entry.id];
     delivery?.observe(nextSize);
+    final restore = delivery?.restore;
+    if (restore != null) {
+      // Movement owns position only. Never feed an intermediate client
+      // buffer back as the requested size on the next pointer update.
+      if (restore.moving || entry.maximized) return;
+
+      // A superseded configure can land even after a correct buffer and
+      // pointer release. Reassert at most once to avoid a configure loop.
+      if (nextSize != current.size && restore.isSuperseded(nextSize)) {
+        if (!restore.corrected) {
+          restore.corrected = true;
+          syncBackendWindowGeometry(entry);
+        }
+        return;
+      }
+      delivery!.restore = null;
+    }
+
     final edge = delivery?.edge ?? entry.backendInteractiveResizeEdge;
     final anchor = delivery?.anchor;
     if (edge != null && anchor != null) {
@@ -242,11 +298,7 @@ class _WindowGeometry {
   }
 
   void applyLayout(List<MonitorConfig> next) {
-    if (next.isEmpty) {
-      for (final delivery in _dispatch.values) {
-        delivery.finish(cancel: true);
-      }
-    }
+    if (next.isEmpty) cancelResizes();
 
     monitors = List.unmodifiable(next);
     _reconcileWindowMonitorAssignments(monitors);
@@ -540,6 +592,7 @@ class _WindowGeometry {
   void resizeClient(WindowEntry entry, Size size, ResizeEdge edge) {
     _markPlaced(entry);
     final target = _delivery(entry);
+    target.restore = null;
     if (target.ended) target.clearAnchor();
     final start = target.anchor ??= entry.windowRect;
     final delta = _computeWindowOffset(edge, start.size, size);
@@ -557,13 +610,14 @@ class _WindowGeometry {
 
   void cancelResizes() {
     for (final target in _dispatch.values) {
+      target.restore = null;
       target.finish(cancel: true);
     }
   }
 
   void syncBackendWindowGeometry(WindowEntry entry, {bool force = false}) {
     if (entry.backendViewId == null || api == null || monitors.isEmpty) return;
-    
+
     // A mapped floating client may still be choosing its first buffer size.
     // Monitor and toolbar updates must not configure the placeholder bounds.
     if (!_placed.contains(entry.id) &&
@@ -572,6 +626,10 @@ class _WindowGeometry {
         entry.windowDock == WindowDock.normal) {
       return;
     }
+
+    // While unmaximize is pending the frame still resolves to the monitor.
+    // Wait for the state change instead of queuing another maximized resize.
+    if (entry.maximized && _dispatch[entry.id]?.restore != null) return;
 
     final desiredGeometry = _clientRect(entry, frameRectForWindow(entry),
         toolbar: entry.usesToolbar);
@@ -582,11 +640,26 @@ class _WindowGeometry {
   }
 }
 
+/// Tracks client buffers separately from the floating bounds owned by a drag.
+/// The actual maximized buffer can differ from the requested monitor size.
+class _DragRestore {
+  final Size previous;
+  final Size? maximized;
+  bool moving = true;
+  bool corrected = false;
+  Offset? drop;
+
+  _DragRestore(this.previous, this.maximized);
+
+  bool isSuperseded(Size size) => size == previous || size == maximized;
+}
+
 /// One outstanding channel request per mapping. The successful reply records
 /// what was queued, while surface commits determine displayed client bounds.
 class _ResizeDelivery {
   final Future<void> Function(Rect) send;
   final WindowEntryId id;
+  _DragRestore? restore;
   Rect? desired;
   Rect? failed;
   Rect? anchor;

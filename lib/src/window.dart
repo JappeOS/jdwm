@@ -143,13 +143,22 @@ class _WindowState extends State<Window> {
         // the outer frame transform, otherwise the old buffer shrinks twice.
         final frame = WindowMotion.transitionSizeOf(context);
         final inset = entry.usesToolbar ? entry.backendContentInsetTop : 0.0;
-        final target = frame == null
-            ? rect.size
-            : Size(frame.width, max(1.0, frame.height - inset));
+        // During drag restore the committed buffer may still be maximized.
+        // Keep both the viewport and its input transform at the floating size.
+        final floating = !entry.fullscreen &&
+            !entry.maximized &&
+            entry.windowDock == WindowDock.normal;
+        final target = frame != null
+            ? Size(frame.width, max(1.0, frame.height - inset))
+            : floating
+                ? entry.windowRect.size
+                : rect.size;
         return SizedBox.fromSize(
           size: target,
           child: FittedBox(
-            fit: frame == null ? BoxFit.none : BoxFit.fill,
+            fit: frame == null && target == rect.size
+                ? BoxFit.none
+                : BoxFit.fill,
             alignment: Alignment.topLeft,
             child: RectOverflowBox(rect: rect, child: child!),
           ),
@@ -380,6 +389,11 @@ class _WindowState extends State<Window> {
       child: container,
       builder: (context, ref, child) {
         final viewport = ref.watch(managedSurfaceRectProvider(viewId));
+        // An old buffer's opaque region is in unscaled client coordinates.
+        if (hasBorder && viewport.size != widget.entry.windowRect.size) {
+          return backdrop(child!, Rect.zero);
+        }
+
         final surfaceOpaque = ref.watch(
           surfaceStatesProvider(viewId).select((state) => state.opaqueRect),
         );

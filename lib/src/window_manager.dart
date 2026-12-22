@@ -557,7 +557,10 @@ class WindowManagerState extends State<WindowManager> {
       _backendContainer!.listen(
         xdgToplevelStatesProvider(viewId).select((v) => v.visible),
         (_, next) {
-          if (!next) _interaction.cancel(entry);
+          if (!next) {
+            _interaction.cancel(entry);
+            _geometry.cancelRestore(entry);
+          }
           entry.minimized = !next;
           _inventory._updateMonitor();
           if (!next) _focusSuccessor(entry);
@@ -572,7 +575,10 @@ class WindowManagerState extends State<WindowManager> {
         .listen(xdgToplevelStatesProvider(viewId).select((v) => v.fullscreen),
             (_, next) {
       if (entry.fullscreen == next) return;
-      if (next) _interaction.cancel(entry);
+      if (next) {
+        _interaction.cancel(entry);
+        _geometry.cancelRestore(entry);
+      }
       entry.fullscreen = next;
       _inventory._updateMonitor();
       if (next) requestFocus(entry);
@@ -589,6 +595,7 @@ class WindowManagerState extends State<WindowManager> {
           final becameMaximized = previous != true && next;
           final becameRestored = previous == true && !next;
           if (becameMaximized) {
+            _geometry.cancelRestore(entry);
             // A shell request already saved the floating bounds. A client
             // size commit can reach us before its maximized state event.
             entry.restoreRectAfterMaximize ??= entry.windowRect;
@@ -608,6 +615,9 @@ class WindowManagerState extends State<WindowManager> {
               entry.monitorId = restoreMonitorId;
               entry.restoreMonitorIdAfterMaximize = null;
             }
+
+            final drop = _geometry.takeDeferredDrop(entry);
+            if (drop != null) _dockAfterMove(entry, drop);
           }
           _notifyWindowStateListeners();
         },
@@ -628,7 +638,7 @@ class WindowManagerState extends State<WindowManager> {
           if (entry.chromeMode == WindowChromeMode.borderless) {
             entry.backendContentInsetTop = 0;
           }
-          _updateBackendWindowSizeFromState(viewId, entry);
+          // The geometry observer below consumes size and decoration together.
           _notifyWindowStateListeners();
         },
         fireImmediately: true,
@@ -890,7 +900,12 @@ class WindowManagerState extends State<WindowManager> {
     } else {
       if (value) await _prepareBackendMaximizeForWindow(entry);
       if (!mounted || _registry.lookup(id) != entry) return;
-      await _backendApi.maximizeWindow(viewId, value);
+      try {
+        await _backendApi.maximizeWindow(viewId, value);
+      } catch (_) {
+        if (!value) _geometry.cancelRestore(entry);
+        rethrow;
+      }
     }
   }
 
@@ -1061,6 +1076,10 @@ class WindowManagerState extends State<WindowManager> {
 
   void finishWindowMove(WindowEntry entry, Offset position) {
     endClientCursor();
+    if (_geometry.finishMove(entry, position)) _dockAfterMove(entry, position);
+  }
+
+  void _dockAfterMove(WindowEntry entry, Offset position) {
     final monitor = getMonitorById(entry.monitorId ?? '');
     if (monitor == null) return;
     final region = getRegionKey(monitor.id)?.currentContext?.findRenderObject()

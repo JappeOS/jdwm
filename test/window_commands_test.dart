@@ -110,6 +110,111 @@ void main() {
   });
 
   for (final protocol in ['xdg', 'xwayland']) {
+    for (final decorated in [false, true]) {
+      testWidgets(
+          '$protocol drag restore ignores old buffers (decorated: $decorated)',
+          (tester) async {
+        final calls = <MethodCall>[];
+        final wm = (await mountManager(tester, calls)).currentState!;
+        Future<void> event(String method,
+                [Map<String, Object> args = const {}]) =>
+            sendEvent(tester, method, 1, protocol, args);
+        Future<void> commit(int w, int h) => event('commit_toplevel_surface', {
+              'x': 0,
+              'y': 0,
+              'width': w,
+              'height': h,
+              'has_decoration': true,
+              'decoration': decorated ? 2 : 1,
+            });
+        Future<void> state(bool value) =>
+            event('set_toplevel_state', {'visible': true, 'maximized': value});
+
+        await commit(260, 170);
+        await event('map_toplevel_surface');
+        await tester.pumpAndSettle();
+        final entry = wm.clientWindow(1)!;
+        const floating = Size(260, 170);
+        expect(entry.windowRect.size, floating);
+        await wm.requestMaximized(entry.id, true);
+        await state(true);
+        final height = 440 - entry.backendContentInsetTop.round();
+        await commit(540, height);
+        await tester.pumpAndSettle();
+        calls.clear();
+
+        const pointer = Offset(360, 140);
+        Offset? origin;
+        void move() {
+          origin = wm.moveWindow(entry, const Offset(6, 4), pointer, origin);
+        }
+
+        move();
+        await commit(540, height - 1);
+        move();
+        await state(false);
+        final restored = entry.windowRect;
+        expect(restored.size, floating);
+        await commit(260, 170);
+        await commit(540, height);
+        expect(entry.windowRect, restored);
+        expect(tester.getSize(find.byKey(entry.repaintBoundaryKey)), floating);
+        move();
+        expect(entry.windowRect, restored.shift(const Offset(6, 4)));
+        await commit(260, 170);
+        if (decorated) await commit(540, height - 1);
+        wm.finishWindowMove(entry, pointer);
+        await commit(540, height);
+        expect(entry.windowRect.size, floating);
+        final sizes = calls.where((c) => c.method == 'resize_window').map((c) =>
+            Size(c.arguments['width'].toDouble(),
+                c.arguments['height'].toDouble()));
+        expect(sizes, isNotEmpty);
+        expect(sizes, everyElement(floating));
+        await commit(260, 170);
+        await commit(300, 210);
+        expect(entry.windowRect.size, const Size(300, 210));
+        await tester.pumpWidget(const SizedBox());
+        JdwmBackendSession.shared.dispose();
+      });
+    }
+
+    testWidgets('$protocol release before restore preserves the edge drop',
+        (tester) async {
+      final calls = <MethodCall>[];
+      final wm = (await mountManager(tester, calls)).currentState!;
+      Future<void> event(String method,
+              [Map<String, Object> args = const {}]) =>
+          sendEvent(tester, method, 1, protocol, args);
+
+      await event('commit_toplevel_surface', {
+        'x': 0,
+        'y': 0,
+        'width': 260,
+        'height': 170,
+        'has_decoration': true,
+        'decoration': 1,
+      });
+      await event('map_toplevel_surface');
+      final entry = wm.clientWindow(1)!;
+      await wm.requestMaximized(entry.id, true);
+      await event('set_toplevel_state', {'visible': true, 'maximized': true});
+      await event('commit_toplevel_surface',
+          {'x': 0, 'y': 0, 'width': 540, 'height': 440});
+      calls.clear();
+      const pointer = Offset(131, 175);
+      wm.moveWindow(entry, const Offset(2, 60), pointer, null);
+      wm.finishWindowMove(entry, pointer);
+      await tester.pump();
+      expect(calls.where((c) => c.method == 'resize_window'), isEmpty);
+      await event('set_toplevel_state', {'visible': true, 'maximized': false});
+      expect(entry.windowDock, WindowDock.left);
+      expect(entry.restoreRectAfterDock!.size, const Size(260, 170));
+      expect(wm.targetRectForWindow(entry).size, const Size(270, 440));
+      await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
+    });
+
     testWidgets('$protocol close waits for unmap and tolerates late replies',
         (tester) async {
       final calls = <MethodCall>[];
