@@ -67,21 +67,11 @@ class WindowMotion extends StatefulWidget {
     super.key,
   });
 
-  /// Destination layout while the outer transform interpolates the frame.
-  static Size? transitionSizeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_TransitionSize>()?.size;
+  double get _outset =>
+      fullscreen || maximized || dock != WindowDock.normal ? 0 : 48;
 
   @override
   WindowMotionState createState() => WindowMotionState();
-}
-
-class _TransitionSize extends InheritedWidget {
-  final Size? size;
-
-  const _TransitionSize({required this.size, required super.child});
-
-  @override
-  bool updateShouldNotify(_TransitionSize oldWidget) => size != oldWidget.size;
 }
 
 class WindowMotionState extends State<WindowMotion>
@@ -90,17 +80,13 @@ class WindowMotionState extends State<WindowMotion>
       AnimationController(vsync: this, duration: kDefaultDuration, value: 1)
         ..addStatusListener(_completed);
   Rect? _from;
+  Rect? _minimizeFrame;
   ui.Image? _image;
   GenieMesh? _mesh;
   bool _enabled = false;
   bool _dragRestore = false;
   bool _preparing = false;
   int _revision = 0;
-
-  double get _outset =>
-      widget.fullscreen || widget.maximized || widget.dock != WindowDock.normal
-          ? 0
-          : 48;
 
   double get _opacity =>
       _from == null ? Curves.easeOutCubic.transform(_animation.value) : 1;
@@ -129,20 +115,24 @@ class WindowMotionState extends State<WindowMotion>
   void didUpdateWidget(WindowMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
     final dragRestore = _dragRestore && !widget.maximized;
-    if (!widget.maximized) _dragRestore = false;
-    if (!_enabled || oldWidget.fullscreen != widget.fullscreen) {
+    final fullscreenChanged = widget.fullscreen != oldWidget.fullscreen;
+    if (!widget.maximized || fullscreenChanged) _dragRestore = false;
+    if (!_enabled) {
       _finish();
     } else if (oldWidget.minimized != widget.minimized) {
-      _visibilityChanged();
-    } else if (!widget.minimized &&
-        !dragRestore &&
-        (widget.maximized != oldWidget.maximized ||
-            (widget.dock != oldWidget.dock &&
-                widget.dock != WindowDock.normal))) {
-      final start = _visual(oldWidget.frame);
-      _release();
-      _animation.forward(from: 0);
-      _from = start;
+      _visibilityChanged(oldWidget);
+    } else if (!widget.minimized && oldWidget.frame != widget.frame) {
+      // Fullscreen owns the frame until exit. A client can change its
+      // underlying maximized or docked state while the transition runs.
+      final placementChanged = widget.maximized != oldWidget.maximized ||
+          (widget.dock != oldWidget.dock && widget.dock != WindowDock.normal);
+      if (fullscreenChanged ||
+          (!widget.fullscreen && !dragRestore && placementChanged)) {
+        final start = _visual(oldWidget.frame);
+        _release();
+        _animation.forward(from: 0);
+        _from = start;
+      }
     }
   }
 
@@ -162,12 +152,7 @@ class WindowMotionState extends State<WindowMotion>
           painter: _mesh == null
               ? null
               : _GeniePainter(_mesh!, 1 - _animation.value),
-          child: widget.minimized && _animation.isDismissed
-              ? null
-              : _TransitionSize(
-                  size: _from == null ? null : widget.frame.size,
-                  child: child!,
-                ),
+          child: widget.minimized && _animation.isDismissed ? null : child,
         );
       },
     );
@@ -189,10 +174,10 @@ class WindowMotionState extends State<WindowMotion>
   ClosingFrame? closeFrame() {
     if (!_enabled || widget.minimized || _animation.isDismissed) return null;
 
-    final image = _image?.clone() ?? _capture();
+    final image = _image?.clone() ?? _capture(widget);
     if (image == null) return null;
     return ClosingFrame(
-        image, _visual(widget.frame).inflate(_outset), _opacity);
+        image, _visual(widget.frame).inflate(widget._outset), _opacity);
   }
 
   Rect _visual(Rect frame) {
@@ -202,23 +187,24 @@ class WindowMotionState extends State<WindowMotion>
           _from, frame, Curves.easeInOutCubic.transform(_animation.value))!;
     }
 
-    return scaledFrame(frame, _opacity);
+    return scaledFrame(_minimizeFrame ?? frame, _opacity);
   }
 
-  ui.Image? _capture() {
-    final boundary = widget.boundary.currentContext?.findRenderObject()
+  ui.Image? _capture(WindowMotion source) {
+    final boundary = source.boundary.currentContext?.findRenderObject()
         as RenderWindowContent?;
     if (boundary == null) return null;
 
     try {
-      return boundary.snapshot(View.of(context).devicePixelRatio, _outset);
+      return boundary.snapshot(
+          View.of(context).devicePixelRatio, source._outset);
     } on Exception {
       return null;
     }
   }
 
-  void _visibilityChanged() {
-    final start = _visual(widget.frame);
+  void _visibilityChanged(WindowMotion previous) {
+    final start = _visual(previous.frame);
     if (_from != null) {
       _from = null;
       _animation.value = 1;
@@ -232,8 +218,11 @@ class WindowMotionState extends State<WindowMotion>
     final target = widget.motions
         .resolve(widget.id, context.findRenderObject()! as RenderBox);
     if (widget.minimized) {
+      // Leaving fullscreen and minimizing can be a single state update.
+      // Both the fade fallback and Genie start at the last visible frame.
+      _minimizeFrame = _animation.value == 1 ? start : previous.frame;
       if (_animation.value == 1 && target != null) {
-        _prepareMesh(start, target);
+        _prepareMesh(previous, start, target);
       }
       _animation.reverse();
     } else if (target != null && _animation.isDismissed) {
@@ -244,7 +233,7 @@ class WindowMotionState extends State<WindowMotion>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || revision != _revision) return;
         _preparing = false;
-        _prepareMesh(widget.frame, target);
+        _prepareMesh(widget, widget.frame, target);
         _animation.forward();
       });
     } else {
@@ -252,11 +241,11 @@ class WindowMotionState extends State<WindowMotion>
     }
   }
 
-  void _prepareMesh(Rect frame, Rect target) {
-    final image = _capture();
+  void _prepareMesh(WindowMotion source, Rect frame, Rect target) {
+    final image = _capture(source);
     if (image == null) return;
     _image = image;
-    _mesh = GenieMesh(frame.inflate(_outset), target, image);
+    _mesh = GenieMesh(frame.inflate(source._outset), target, image);
   }
 
   void _completed(AnimationStatus status) {
@@ -275,6 +264,7 @@ class WindowMotionState extends State<WindowMotion>
 
   void _release() {
     _revision++;
+    _minimizeFrame = null;
     _preparing = false;
     _mesh?.dispose();
     _mesh = null;

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:flutter/rendering.dart' show OffsetLayer;
+import 'package:flutter/rendering.dart'
+    show MatrixUtils, OffsetLayer, TransformLayer;
 import 'package:flutter/services.dart' show MethodCall;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +18,7 @@ const duration = shadcn.kDefaultDuration;
 const target = Rect.fromLTWH(400, 540, 40, 40);
 
 Future<(WindowManagerState, WindowEntry)> open(WidgetTester tester,
-    {bool reduced = false}) async {
+    {bool reduced = false, EdgeInsets margin = EdgeInsets.zero}) async {
   final key = GlobalKey<WindowManagerState>();
   await tester.pumpWidget(shadcn.Theme(
       data: const shadcn.ThemeData(),
@@ -28,9 +29,11 @@ Future<(WindowManagerState, WindowEntry)> open(WidgetTester tester,
               child: WindowManager(
                   key: key,
                   enableZenithBackend: false,
-                  monitorLayoutBuilder: (_, __) => const [
+                  monitorLayoutBuilder: (_, __) => [
                         MonitorConfig(
-                            id: 'main', bounds: Rect.fromLTWH(0, 0, 800, 600))
+                            id: 'main',
+                            bounds: const Rect.fromLTWH(0, 0, 800, 600),
+                            margin: margin)
                       ])))));
   await tester.pump();
   final wm = key.currentState!;
@@ -48,6 +51,17 @@ Future<(WindowManagerState, WindowEntry)> open(WidgetTester tester,
 
 RenderWindowTransform transform(WidgetTester tester) =>
     tester.renderObject(find.byType(WindowMotion)) as RenderWindowTransform;
+
+// WindowMotion deliberately leaves layout and hit testing at the destination.
+// Measure the transform painted inside the window's own repaint boundary.
+Rect paintedFrame(WidgetTester tester) {
+  final frame = tester.widget<WindowMotion>(find.byType(WindowMotion)).frame;
+  final boundary = tester.renderObject(find.byType(WindowPaintBoundary));
+  final layer = (boundary.debugLayer! as OffsetLayer).firstChild;
+  return layer is TransformLayer
+      ? MatrixUtils.transformRect(layer.transform!, frame)
+      : frame;
+}
 
 void main() {
   test('Genie rows stay ordered and reach both exact endpoints', () {
@@ -195,12 +209,98 @@ void main() {
     expect(transform(tester).active, isFalse);
   });
 
+  testWidgets('fullscreen animates to and from each placement', (tester) async {
+    final (wm, entry) = await open(tester, margin: const EdgeInsets.all(30));
+    const full = Rect.fromLTWH(0, 0, 800, 600);
+    for (final dock in [...WindowDock.values, null]) {
+      entry.windowDock = dock ?? WindowDock.normal;
+      entry.maximized = dock == null;
+      await tester.pumpAndSettle();
+      final original = wm.frameRectForWindow(entry);
+      for (final fullscreen in [true, false]) {
+        final start = fullscreen ? original : full;
+        final end = fullscreen ? full : original;
+        entry.fullscreen = fullscreen;
+        await tester.pump();
+        expect(wm.frameRectForWindow(entry), end);
+        expect(paintedFrame(tester), rectMoreOrLessEquals(start));
+        await tester.pump(duration ~/ 2);
+        final mid = Rect.lerp(start, end, Curves.easeInOutCubic.transform(.5))!;
+        expect(paintedFrame(tester), rectMoreOrLessEquals(mid));
+        await tester.pump(duration ~/ 2);
+        expect(transform(tester).active, isFalse);
+        expect(paintedFrame(tester), rectMoreOrLessEquals(end));
+      }
+    }
+  });
+
+  testWidgets(
+      'fullscreen reverses from the visible frame and ignores hidden placement changes',
+      (tester) async {
+    final (wm, entry) = await open(tester, margin: const EdgeInsets.all(30));
+    await tester.pumpAndSettle();
+    entry.fullscreen = true;
+    await tester.pump();
+    await tester.pump(duration ~/ 2);
+    final halfway = paintedFrame(tester);
+    entry.maximized = true;
+    await tester.pump();
+    expect(paintedFrame(tester), rectMoreOrLessEquals(halfway));
+    await tester.pump(duration ~/ 4);
+    final before = paintedFrame(tester);
+    expect(before.width, greaterThan(halfway.width));
+    entry.fullscreen = false;
+    await tester.pump();
+    expect(paintedFrame(tester), rectMoreOrLessEquals(before));
+    await tester.pumpAndSettle();
+    expect(paintedFrame(tester), wm.frameRectForWindow(entry));
+  });
+
+  testWidgets('minimize and restore keep Genie when fullscreen changes',
+      (tester) async {
+    final (wm, entry) = await open(tester);
+    wm.registerMinimizeTargetResolver((_) => target);
+    await tester.pumpAndSettle();
+    entry.fullscreen = true;
+    await tester.pumpAndSettle();
+    await wm.requestMinimize(entry.id);
+    entry.fullscreen = false;
+    await tester.pump();
+    await tester.pump(duration ~/ 2);
+    expect(transform(tester).showingGenie, isTrue);
+    await tester.pumpAndSettle();
+    entry.fullscreen = true;
+    await wm.requestRestore(entry.id);
+    await tester.pump();
+    await tester.pump(duration ~/ 2);
+    expect(transform(tester).showingGenie, isTrue);
+    await tester.pumpAndSettle();
+    expect(paintedFrame(tester), const Rect.fromLTWH(0, 0, 800, 600));
+  });
+
+  testWidgets('minimize without a dock target fades from the visible frame',
+      (tester) async {
+    final (wm, entry) = await open(tester);
+    await tester.pumpAndSettle();
+    entry.fullscreen = true;
+    await tester.pump();
+    await tester.pump(duration ~/ 2);
+    final before = paintedFrame(tester);
+    entry.fullscreen = false;
+    await wm.requestMinimize(entry.id);
+    await tester.pump();
+    expect(paintedFrame(tester), rectMoreOrLessEquals(before));
+    await tester.pumpAndSettle();
+    expect(entry.repaintBoundaryKey.currentContext, isNull);
+  });
+
   for (final protocol in ['xdg', 'xwayland']) {
     for (final decorated in [false, true]) {
       testWidgets(
-          '$protocol maximize fills the frame before the client resizes '
+          '$protocol maximize and fullscreen fit the last client buffer '
           '(decorated: $decorated)', (tester) async {
-        final wm = (await mountManager(tester, [])).currentState!;
+        final calls = <MethodCall>[];
+        final wm = (await mountManager(tester, calls)).currentState!;
         Future<void> commit(int width, int height) =>
             sendEvent(tester, 'commit_toplevel_surface', 7, protocol, {
               'x': 0,
@@ -239,6 +339,32 @@ void main() {
         expect(projected().width, closeTo(before.width, 1));
         expect(projected().height, closeTo(before.height, 1));
         await tester.pumpAndSettle();
+
+        for (final fullscreen in [true, false]) {
+          final start = wm.frameRectForWindow(entry);
+          await sendEvent(tester, 'set_toplevel_state', 7, protocol, {
+            'visible': true,
+            'maximized': true,
+            'fullscreen': fullscreen,
+          });
+          final destination = wm.frameRectForWindow(entry);
+          final expected = fullscreen ? destination.size : client;
+          expect(paintedFrame(tester), rectMoreOrLessEquals(start));
+          expect(projected().width, closeTo(expected.width, 1));
+          expect(projected().height, closeTo(expected.height, 1));
+          calls.clear();
+          await tester.pump(duration ~/ 2);
+          expect(transform(tester).active, isTrue);
+          await tester.pumpAndSettle();
+          expect(paintedFrame(tester), rectMoreOrLessEquals(destination));
+          expect(projected().width, closeTo(expected.width, 1));
+          expect(projected().height, closeTo(expected.height, 1));
+          expect(
+              calls.where((call) => call.method == 'resize_window'), isEmpty);
+          await commit(expected.width.round(), expected.height.round());
+          expect(transform(tester).active, isFalse);
+        }
+
         await tester.pumpWidget(const SizedBox());
         JdwmBackendSession.shared.dispose();
       });
@@ -299,6 +425,11 @@ void main() {
       (tester) async {
     final (wm, entry) = await open(tester, reduced: true);
     expect(transform(tester).active, isFalse);
+    for (final fullscreen in [true, false]) {
+      entry.fullscreen = fullscreen;
+      await tester.pump();
+      expect(transform(tester).active, isFalse);
+    }
     wm.registerMinimizeTargetResolver((_) => throw StateError('unexpected'));
     await wm.requestMinimize(entry.id);
     await tester.pump();

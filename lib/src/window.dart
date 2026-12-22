@@ -121,7 +121,7 @@ class _WindowState extends State<Window> {
         .requestInteractiveResize(edge);
   }
 
-  Widget _buildBackendViewportContent(WindowEntry entry) {
+  Widget _buildBackendViewportContent(WindowEntry entry, Size clientSize) {
     final viewId = _backendViewId;
     if (viewId == null) {
       return entry.content;
@@ -138,27 +138,13 @@ class _WindowState extends State<Window> {
             !rect.height.isFinite) {
           return child!;
         }
-        // The maximize acknowledgement may precede the resized buffer.
-        // Fit the committed viewport into the destination before applying
-        // the outer frame transform, otherwise the old buffer shrinks twice.
-        final frame = WindowMotion.transitionSizeOf(context);
-        final inset = entry.usesToolbar ? entry.backendContentInsetTop : 0.0;
-        // During drag restore the committed buffer may still be maximized.
-        // Keep both the viewport and its input transform at the floating size.
-        final floating = !entry.fullscreen &&
-            !entry.maximized &&
-            entry.windowDock == WindowDock.normal;
-        final target = frame != null
-            ? Size(frame.width, max(1.0, frame.height - inset))
-            : floating
-                ? entry.windowRect.size
-                : rect.size;
+
+        // The client can commit its resized buffer after the frame animation
+        // ends. Keep paint and input fitted to the same destination throughout.
         return SizedBox.fromSize(
-          size: target,
+          size: clientSize,
           child: FittedBox(
-            fit: frame == null && target == rect.size
-                ? BoxFit.none
-                : BoxFit.fill,
+            fit: clientSize == rect.size ? BoxFit.none : BoxFit.fill,
             alignment: Alignment.topLeft,
             child: RectOverflowBox(rect: rect, child: child!),
           ),
@@ -187,6 +173,19 @@ class _WindowState extends State<Window> {
             !docked && entry.allowResize && (isDecorated || isBackendWindow);
 
         final alignedWindowRect = _alignRect(windowRect);
+
+        // Floating bounds already exclude server chrome. Managed frames
+        // include it, except in fullscreen where the toolbar is hidden.
+        final inset = isBackendDecorated ? entry.backendContentInsetTop : 0.0;
+        final clientSize = docked
+            ? Size(alignedWindowRect.width,
+                max(1.0, alignedWindowRect.height - inset))
+            : entry.windowRect.size;
+        final viewport = _buildBackendViewportContent(entry, clientSize);
+        final content = WindowContentBoundary(
+          key: entry.repaintBoundaryKey,
+          child: isDecorated ? ClipRect(child: viewport) : viewport,
+        );
         final body = Listener(
           onPointerDown: (_) {
             final manager = WindowManager.of(context);
@@ -196,6 +195,7 @@ class _WindowState extends State<Window> {
             listenable: manager?.activeWindowId ?? entry,
             builder: (_, child) => _buildContainer(
               hasBorder: !docked,
+              clientSize: clientSize,
               isFocused: manager?.activeWindowId.value == entry.id,
               child: child!,
             ),
@@ -213,24 +213,7 @@ class _WindowState extends State<Window> {
                     ),
                   ),
                 ),
-                if (isBackendDecorated)
-                  WindowContentBoundary(
-                    key: entry.repaintBoundaryKey,
-                    child: ClipRect(
-                      child: _buildBackendViewportContent(entry),
-                    ),
-                  )
-                else
-                  Expanded(
-                    child: WindowContentBoundary(
-                      key: entry.repaintBoundaryKey,
-                      child: isDecorated
-                          ? ClipRect(
-                              child: _buildBackendViewportContent(entry),
-                            )
-                          : _buildBackendViewportContent(entry),
-                    ),
-                  ),
+                if (isBackendDecorated) content else Expanded(child: content),
               ],
             ),
           ),
@@ -339,6 +322,7 @@ class _WindowState extends State<Window> {
   Widget _buildContainer({
     bool hasBorder = false,
     bool isFocused = false,
+    required Size clientSize,
     required Widget child,
   }) {
     if (widget.entry.fullscreen) return ClipRect(child: child);
@@ -390,7 +374,7 @@ class _WindowState extends State<Window> {
       builder: (context, ref, child) {
         final viewport = ref.watch(managedSurfaceRectProvider(viewId));
         // An old buffer's opaque region is in unscaled client coordinates.
-        if (hasBorder && viewport.size != widget.entry.windowRect.size) {
+        if (viewport.size != clientSize) {
           return backdrop(child!, Rect.zero);
         }
 
