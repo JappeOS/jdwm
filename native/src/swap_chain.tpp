@@ -253,13 +253,13 @@ zenith::render::Damage SwapChain<T>::damage_since(uint64_t generation, uint64_t 
 }
 
 template<class T>
-void SwapChain<T>::end_write(array_view<FlutterRect> damage, int ready_fence_fd) {
+uint64_t SwapChain<T>::end_write(array_view<FlutterRect> damage, int ready_fence_fd) {
 	std::scoped_lock lock(mutex);
 	if (write_buffer == nullptr) {
 		if (ready_fence_fd != -1) {
 			close(ready_fence_fd);
 		}
-		return;
+		return 0;
 	}
 
 	write_buffer->set_ready_fence_fd(ready_fence_fd);
@@ -268,6 +268,7 @@ void SwapChain<T>::end_write(array_view<FlutterRect> damage, int ready_fence_fd)
 	write_buffer->frame_serial.store(serial, std::memory_order_release);
 	latest_buffer = write_buffer;
 	write_in_progress = false;
+	return serial;
 }
 
 template<class T>

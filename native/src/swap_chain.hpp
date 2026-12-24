@@ -58,7 +58,8 @@ struct SwapChain {
 	[[nodiscard]] zenith::render::Damage repair_damage();
 	[[nodiscard]] zenith::render::Damage damage_since(uint64_t generation, uint64_t after, uint64_t through);
 
-	void end_write(array_view<FlutterRect> damage, int ready_fence_fd = -1);
+	// Returns the published frame serial, or zero without a write target.
+	uint64_t end_write(array_view<FlutterRect> damage, int ready_fence_fd = -1);
 
 	[[nodiscard]] T* start_read();
 	[[nodiscard]] std::shared_ptr<Slot<T>> start_read_slot(bool* latest_pending = nullptr);

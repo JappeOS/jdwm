@@ -131,7 +131,9 @@ void OutputScheduler::source_ready() {
 void OutputScheduler::begin_commit(uint64_t serial) {
 	resubmit_ = false;
 	// Some backends emit synchronous feedback before commit returns.
-	submission_ = Submission{output_->commit_seq + 1, serial, monotonic_now_ns(), target_};
+	submission_ = Submission{
+		output_->commit_seq + 1, serial, monotonic_now_ns(), target_, waiting_for_source()
+	};
 }
 
 void OutputScheduler::end_commit(bool success) {
@@ -199,6 +201,8 @@ void OutputScheduler::presented(const wlr_output_event_present& event) {
 			? when - submitted.predicted
 			: submitted.predicted - when;
 		trace_frame_sample("prediction-error", output_->name, error, late);
+		trace_frame_sample(submitted.latest_pending ? "flip-pending-source" : "flip-ready-source",
+			output_->name, error, late);
 		budget_.presented(submitted.completed, submitted.predicted, when, interval);
 	}
 

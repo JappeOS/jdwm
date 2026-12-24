@@ -155,18 +155,21 @@ bool commit_framebuffer(EmbedderState* state, int ready_fence_fd) {
 	}
 
 	auto frame_damage = zenith::render::flutter_composition_damage(swap_chain->damage_history);
-	swap_chain->end_write({&frame_damage.rect, 1}, ready_fence_fd);
+	const auto published_at = zenith::render::monotonic_now_ns();
+	const auto serial = swap_chain->end_write({&frame_damage.rect, 1}, ready_fence_fd);
+	if (!serial)
+		return false;
 
 	// Ensure freshly rendered frames are presented even if no input event
 	// (like pointer motion) occurs to trigger a frame.
 	zenith::render::trace_damage("frame", "flutter", frame_damage);
-	server->callable_queue.enqueue([server, swap_chain]() {
+	server->callable_queue.enqueue([server, swap_chain, serial, published_at]() {
 		if (server->output_manager != nullptr &&
 		    server->output_manager->composition_source_swap_chain() == swap_chain) {
 			// Select completed content independently on each output. Even an
 			// unchanged output may owe client frame callbacks; skip GPU commits
 			// there only after checking its accumulated damage.
-			server->output_manager->presentation().published();
+			server->output_manager->presentation().published(serial, published_at);
 		}
 	});
 	return true;

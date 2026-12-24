@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <utility>
 
 namespace zenith::render {
 
@@ -70,6 +71,85 @@ private:
 	bool adaptive_ = false;
 };
 
+class DurationHistory {
+public:
+	uint64_t record(uint64_t elapsed) {
+		samples_[index_] = elapsed;
+		index_ = (index_ + 1) % samples_.size();
+		count_ = std::min(count_ + 1, samples_.size());
+
+		auto sorted = samples_;
+		auto percentile = sorted.begin() + (95 * count_ - 1) / 100;
+		std::nth_element(sorted.begin(), percentile, sorted.begin() + count_);
+		return *percentile;
+	}
+
+private:
+	std::array<uint64_t, 120> samples_{};
+	size_t count_ = 0;
+	size_t index_ = 0;
+};
+
+// Flutter and the output share a deadline. When rendering and submission
+// overlap, advance the producer's tick while keeping the physical target fixed.
+class FrameProduction {
+public:
+	struct Timing {
+		uint64_t phase;
+		uint64_t lead;
+		uint64_t advance;
+	};
+
+	Timing timing(const PresentationClock& clock, uint64_t now, uint64_t lead) const {
+		const auto phase = clock.phase_at(now);
+		if (!phase)
+			return {0, lead, 0};
+
+		// The engine's target is the next producer tick. Translate the
+		// admission cutoff into that same timebase exactly once.
+		const auto advance = std::min(advance_, lead);
+		return {phase + clock.interval() - advance, lead - advance, advance};
+	}
+
+	void dispatched(uint64_t now, uint64_t interval) {
+		dispatched_ = now;
+		interval_ = interval;
+	}
+
+	void published(uint64_t when) {
+		// Some ticks produce no frame. A queued publication from before
+		// the most recent tick cannot be used to measure that tick.
+		start_ = when >= dispatched_ ? std::exchange(dispatched_, 0) : 0;
+	}
+
+	uint64_t ready(uint64_t now, uint64_t lead) {
+		const auto start = std::exchange(start_, 0);
+		if (!start || now <= start || now - start >= interval_)
+			return 0;
+
+		const auto elapsed = now - start;
+		const auto required = history_.record(elapsed) + lead + 250'000;
+		const auto shortfall = required > interval_ ? required - interval_ : 0;
+		const auto desired = std::min(shortfall, interval_ / 2);
+
+		// Move gradually to avoid a short frame or a skipped tick when
+		// the output budget changes abruptly during cursor-only repaints.
+		const auto step = interval_ / 32;
+		if (desired > advance_)
+			advance_ += std::min(desired - advance_, step);
+		else
+			advance_ -= std::min(advance_ - desired, step);
+		return elapsed;
+	}
+
+private:
+	DurationHistory history_;
+	uint64_t dispatched_ = 0;
+	uint64_t interval_ = 0;
+	uint64_t start_ = 0;
+	uint64_t advance_ = 0;
+};
+
 class SubmissionBudget {
 public:
 	uint64_t lead(uint64_t interval) const {
@@ -79,14 +159,7 @@ public:
 	uint64_t reserve() const { return reserve_; }
 
 	void record(uint64_t elapsed) {
-		samples_[index_] = elapsed;
-		index_ = (index_ + 1) % samples_.size();
-		count_ = std::min(count_ + 1, samples_.size());
-
-		auto sorted = samples_;
-		auto percentile = sorted.begin() + (95 * count_ - 1) / 100;
-		std::nth_element(sorted.begin(), percentile, sorted.begin() + count_);
-		const uint64_t estimate = *percentile;
+		const uint64_t estimate = history_.record(elapsed);
 		if (estimate > work_) {
 			work_ = estimate;
 		} else {
@@ -118,9 +191,7 @@ public:
 
 private:
 	static constexpr uint64_t margin = 250'000;
-	std::array<uint64_t, 120> samples_{};
-	size_t count_ = 0;
-	size_t index_ = 0;
+	DurationHistory history_;
 	uint64_t work_ = 750'000;
 	uint64_t reserve_ = margin;
 };

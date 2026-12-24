@@ -20,6 +20,7 @@ public:
 	bool begin_frame();
 	void retry(bool waiting_for_fence = false);
 	void source_ready();
+	bool waiting_for_source() const { return fence_wait_ != 0; }
 	void begin_commit(uint64_t serial);
 	void end_commit(bool success);
 	void presented(const wlr_output_event_present& event);
@@ -34,6 +35,7 @@ private:
 		uint64_t serial;
 		uint64_t submitted;
 		uint64_t predicted;
+		bool latest_pending;
 		uint64_t completed = 0;
 	};
 

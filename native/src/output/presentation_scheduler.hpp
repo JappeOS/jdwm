@@ -2,6 +2,7 @@
 
 #include "deadline_timer.hpp"
 #include "frame_selection.hpp"
+#include "presentation_clock.hpp"
 #include <string>
 
 struct ZenithServer;
@@ -14,18 +15,19 @@ public:
 	PresentationScheduler(ZenithServer& server, wl_event_loop* loop);
 
 	void reconcile();
-	void published();
+	void published(uint64_t serial, uint64_t published_at);
 	void poll();
-	void wait_for_frame();
 	void shutdown();
 
 private:
 	void reset();
+	void source_ready();
 
 	ZenithServer& server_;
 	DeadlineTimer vsync_;
 	FrameReadiness readiness_;
 	FrameReadiness admission_;
+	FrameProduction production_;
 	std::string driver_name_;
 	bool stopped_ = false;
 };

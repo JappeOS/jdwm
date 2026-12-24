@@ -10,6 +10,8 @@ namespace zenith::render {
 // never a slot lease. The callback must reselect and verify GPU readiness.
 class FrameReadiness {
 public:
+	enum class State { Superseded, Ready, Pending, Unavailable };
+
 	FrameReadiness(wl_event_loop* loop, std::function<void()> wake)
 		: loop_(loop), wake_(std::move(wake)) {}
 
@@ -28,19 +30,22 @@ public:
 	}
 
 	template<class T>
-	bool watch_latest(SwapChain<T>& chain) {
+	State watch_latest(SwapChain<T>& chain, uint64_t serial) {
 		std::scoped_lock lock(chain.mutex);
 		const auto& latest = chain.latest_buffer;
-		if (!latest) return false;
+		if (!latest || latest->frame_serial.load() != serial)
+			return State::Superseded;
 
-		const auto serial = latest->frame_serial.load();
 		if (source_ && generation_ == latest->generation && serial_ == serial)
-			return true;
+			return State::Pending;
 
 		reset();
+		if (latest->is_ready_nonblocking())
+			return State::Ready;
+
 		generation_ = latest->generation;
 		serial_ = serial;
-		return attach(latest->duplicate_ready_fence());
+		return attach(latest->duplicate_ready_fence()) ? State::Pending : State::Unavailable;
 	}
 
 	template<class T>

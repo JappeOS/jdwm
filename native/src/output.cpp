@@ -307,7 +307,6 @@ void output_frame(wl_listener* listener, void* data) {
 	auto source_slot = source_swap_chain->start_read_slot(&latest_pending);
 	zenith::render::trace_frame_sample("latest-fence", output->wlr_output->name, 0, latest_pending);
 	if (latest_pending) {
-		server->output_manager->presentation().wait_for_frame();
 		output->scheduler.retry(true);
 	} else {
 		output->scheduler.source_ready();
