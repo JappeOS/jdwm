@@ -20,10 +20,17 @@ using namespace zenith::render;
 
 constexpr uint64_t fast = 1'000'000'000 / 240;
 constexpr uint64_t slow = 1'000'000'000 / 144;
+constexpr uint64_t hdmi = 1'000'000'000 / 60;
 constexpr uint64_t start = 10'000'000'000;
 
 static void check_feedback() {
 	PresentationClock clock;
+	// Flip notification during blanking, before the reported scanout time.
+	clock.reset(hdmi, false);
+	assert(clock.observe(start, hdmi, start - 650'000));
+	assert(clock.next(start - 650'000) == start + hdmi);
+	assert(!clock.observe(start + hdmi, hdmi, start + hdmi / 2));
+
 	clock.reset(fast, false);
 	assert(clock.observe(start, fast, start));
 	assert(!clock.observe(start, fast, start));
@@ -32,18 +39,20 @@ static void check_feedback() {
 	assert(!clock.observe(start + fast, fast, start + 10 * fast));
 	assert(clock.next(start) == start + fast);
 	assert(clock.observe(start + fast + 4000, fast, start + fast + 5000));
-	assert(clock.phase() == start + fast + 1000);
+	assert(clock.phase_at(start + fast + 5000) == start + fast + 1000);
 	const auto early = start + 2 * fast - 3000;
 	assert(clock.observe(early, fast, early));
 	assert(clock.next(early) == start + 3 * fast);
 
 	const auto resumed = start + 500 * fast;
+	assert(!clock.phase_at(resumed));
 	assert(clock.observe(resumed, 0, resumed));
 	assert(clock.next(resumed) == resumed + fast);
 
 	clock.reset(slow, true);
-	assert(!clock.phase() && clock.adaptive());
+	assert(!clock.phase_at(start) && clock.adaptive());
 	assert(clock.observe(start, fast, start));
+	assert(!clock.phase_at(start));
 	assert(clock.interval() == slow);
 	assert(clock.observe(start + slow * 2, slow * 2, start + slow * 2));
 	assert(clock.interval() == slow * 2);
@@ -52,12 +61,70 @@ static void check_feedback() {
 	assert(budget.lead(fast) == 1'000'000);
 	budget.record(2'000'000);
 	assert(budget.lead(fast) == 2'250'000);
-	budget.missed(fast);
+	budget.presented(start - 250'000, start, start + fast, fast);
 	assert(budget.lead(fast) == 2'500'000);
 	for (int i = 0; i < 120; ++i) budget.record(100'000);
 	assert(budget.lead(fast) < 1'000'000);
 	for (int i = 0; i < 10; ++i) budget.record(10'000'000);
 	assert(budget.lead(fast) == fast * 3 / 4);
+}
+
+static void check_submission_reserve() {
+	SubmissionBudget budget;
+	// No completed commit for synchronous feedback, CPU overrun, then a
+	// long stall. None tell us how early the driver needs the buffer.
+	budget.presented(0, start, start + hdmi, hdmi);
+	budget.presented(start + 1, start, start + hdmi, hdmi);
+	budget.presented(start - 300'000, start, start + 3 * hdmi, hdmi);
+	assert(budget.reserve() == 250'000);
+
+	budget.presented(start - 300'000, start, start + hdmi, hdmi);
+	const auto learned = budget.reserve();
+	assert(learned > 300'000);
+	for (int i = 0; i < 500; ++i) {
+		budget.record(100'000);
+		budget.presented(start - 2'000'000, start, start, hdmi);
+	}
+	assert(budget.reserve() == learned);
+	budget.presented(start - 100'000, start, start, hdmi);
+	assert(budget.reserve() < learned);
+}
+
+static void check_drag_cadence(uint64_t period, uint64_t blanking, uint64_t required_slack) {
+	PresentationClock clock;
+	clock.reset(period, false);
+	SubmissionBudget budget;
+	uint64_t flip = start;
+	assert(clock.observe(flip, period, flip - blanking));
+
+	// Simulate inexpensive scene submissions with additional asynchronous
+	// work before scanout. Cursor-only commits temporarily cost much more.
+	auto submit = [&](uint64_t cost) {
+		const auto target = clock.next(flip - blanking);
+		assert(target == flip + period);
+		const auto completed = target - budget.lead(period) + cost;
+		budget.record(cost);
+		const bool missed = completed + required_slack > target;
+		flip = missed ? target + period : target;
+		assert(clock.observe(flip, period, flip - blanking));
+		budget.presented(completed, target, flip, period);
+		return missed;
+	};
+
+	const auto drag_cost = period / 24;
+	int misses = 0;
+	for (int i = 0; i < 240; ++i) {
+		if (submit(drag_cost))
+			++misses;
+	}
+	assert(misses <= 4);
+
+	for (int i = 0; i < 90; ++i)
+		submit(period / 2);
+	// Keep dragging well past the end of the rolling CPU history.
+	for (int i = 0; i < 900; ++i)
+		assert(!submit(drag_cost));
+	assert(budget.lead(period) < period / 2);
 }
 
 static void check_handover() {
@@ -171,10 +238,24 @@ static void check_output(wl_event_loop* loop) {
 	scheduler.end_commit(true);
 	assert(!scheduler.needs_resubmit());
 	assert(!scheduler.clock().last());
+
+	// Without a synchronized timestamp, wlroots still gates submissions
+	// on flip completion. Never wait for a CPU-derived refresh phase.
+	output.needs_frame = false;
+	output.frame_pending = true;
+	scheduler.request();
+	assert(!output.needs_frame);
+	output.frame_pending = false;
+	assert(!scheduler.begin_frame());
+	assert(output.needs_frame && scheduler.begin_frame());
 }
 
 int main() {
 	check_feedback();
+	check_submission_reserve();
+	check_drag_cadence(hdmi, 650'000, 2'000'000);
+	check_drag_cadence(slow, 300'000, 900'000);
+	check_drag_cadence(fast, 220'000, 600'000);
 	check_handover();
 	auto* loop = wl_event_loop_create();
 	assert(loop);

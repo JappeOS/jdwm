@@ -34,6 +34,7 @@ private:
 		uint64_t serial;
 		uint64_t submitted;
 		uint64_t predicted;
+		uint64_t completed = 0;
 	};
 
 	void wake();
@@ -45,7 +46,6 @@ private:
 	std::optional<Submission> submission_;
 	uint64_t target_ = 0;
 	uint64_t frame_start_ = 0;
-	uint64_t commit_start_ = 0;
 	uint32_t last_sequence_ = 0;
 	uint64_t confirmed_serial_ = 0;
 	uint64_t fence_wait_ = 0;

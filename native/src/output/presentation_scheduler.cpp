@@ -65,7 +65,7 @@ void PresentationScheduler::poll() {
 	const auto& clock = driver->scheduler.clock();
 	const auto now = FlutterEngineGetCurrentTime();
 	auto dispatch = server_.embedder_state->poll_vsync(now, clock.interval(), *chain,
-		clock.adaptive() || !clock.last() ? 0 : clock.phase(), driver->scheduler.lead());
+		clock.phase_at(now), driver->scheduler.lead());
 
 	if (dispatch.delay_ns || dispatch.baton) {
 		trace_frame_sample("vsync-backpressure", name, 0, dispatch.gpu_blocked);
