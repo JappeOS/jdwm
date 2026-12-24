@@ -1065,7 +1065,7 @@ class WindowManagerState extends State<WindowManager> {
     if (monitor != null) entry.monitorId = monitor.id;
     setClientCursor(SystemMouseCursors.grabbing, position);
     final restore = entry.maximized && previousOrigin == null;
-    _motions.presentations[entry.id]?.interact(restoring: restore);
+    _motions.presentation(entry.id)?.interact(restoring: restore);
     final origin = _geometry.move(entry, delta, position, previousOrigin);
     if (restore) {
       reportWindowCommand(
@@ -1093,7 +1093,7 @@ class WindowManagerState extends State<WindowManager> {
 
   void resizeFromDrag(
       WindowEntry entry, Rect start, Offset delta, ResizeEdge edge) {
-    _motions.presentations[entry.id]?.interact();
+    _motions.presentation(entry.id)?.interact();
     final target = _geometry.resizeBounds(start, entry.minSize, delta, edge);
     if (entry.backendViewId == null) {
       entry.windowRect = target;
@@ -1158,6 +1158,7 @@ class WindowManagerState extends State<WindowManager> {
       setState(() {
         _syncRegionKeys(next);
         _geometry.applyLayout(next);
+        _inventory.layoutChanged();
       });
     });
   }
@@ -1175,6 +1176,7 @@ class WindowManagerState extends State<WindowManager> {
             if (widget.monitorBuilder != null) ...[
               ...monitors.map((monitor) {
                 return Positioned(
+                  key: ValueKey(('background', monitor.id)),
                   left: monitor.bounds.left,
                   top: monitor.bounds.top,
                   width: monitor.bounds.width,
@@ -1188,6 +1190,7 @@ class WindowManagerState extends State<WindowManager> {
             // conversion; no window state lives here)
             for (final monitor in monitors)
               Positioned(
+                key: ValueKey(('region', monitor.id)),
                 left: monitor.bounds.left,
                 top: monitor.bounds.top,
                 child: MonitorRegion(
@@ -1199,6 +1202,7 @@ class WindowManagerState extends State<WindowManager> {
 
             // Layer 3: the single window stack, sized to the full global area
             Positioned.fill(
+              key: const ValueKey('windows'),
               child: WindowLayer(
                 visible: _paintWindows,
                 inputEnabled: windowsVisible,
@@ -1215,6 +1219,7 @@ class WindowManagerState extends State<WindowManager> {
             if (widget.monitorOverlayBuilder != null) ...[
               ...monitors.map((monitor) {
                 return Positioned(
+                  key: ValueKey(('overlay', monitor.id)),
                   left: monitor.bounds.left,
                   top: monitor.bounds.top,
                   width: monitor.bounds.width,

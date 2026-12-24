@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include "embedder_state.hpp"
+#include "output/output_scheduler.hpp"
 #include "util/fence_diagnostics.hpp"
 #include "swap_chain.hpp"
 #include "util/wlr/wlr_helpers.hpp"
@@ -28,8 +29,8 @@ struct ZenithOutput {
 	wl_listener frame_listener{};
 	wl_listener request_state_listener{};
 	wl_listener destroy{};
-	wl_event_source* schedule_frame_timer = nullptr;
-	wl_event_source* vsync_timer = nullptr;
+	wl_listener present_listener{};
+	zenith::render::OutputScheduler scheduler;
 	bool software_cursor_locked = false;
 	bool attach_render_locked = false;
 	bool cursor_mode_logged = false;
@@ -47,7 +48,6 @@ struct ZenithOutput {
 	int last_dest_height = 0;
 	uint64_t last_presented_source_serial = 0;
 	uint64_t last_source_generation = 0;
-	uint64_t last_frame_commit_ns = 0;
 	std::shared_ptr<Slot<wlr_gles2_buffer>> presented_slot = nullptr;
 	// The scene may retain a newly bound source across a deferred/failed commit.
 	// Keep its read lease independently of the previously displayed source.
@@ -73,8 +73,5 @@ void output_create_handle(wl_listener* listener, void* data);
 void output_frame(wl_listener* listener, void* data);
 
 void output_request_state(wl_listener* listener, void* data);
-
-int vsync_callback(void* data);
-int vsync_callback(void* data, struct wlr_output* timing_output);
 
 void output_destroy(wl_listener* listener, void* data);

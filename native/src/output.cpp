@@ -8,9 +8,7 @@
 #include "cursor_debug.hpp"
 #include "output/zenith_output_manager.hpp"
 #include "output/rendering_policy.hpp"
-#include "output/presentation_timing.hpp"
 #include "output/frame_timing_trace.hpp"
-#include "output/frame_selection.hpp"
 #include "output/cursor_repaint.hpp"
 #include "util/egl/gl_context_lock.hpp"
 #include <unistd.h>
@@ -38,7 +36,8 @@ extern "C" {
 }
 
 ZenithOutput::ZenithOutput(struct wlr_output* wlr_output)
-	  : wlr_output(wlr_output) {
+	  : wlr_output(wlr_output),
+	    scheduler(wl_display_get_event_loop(ZenithServer::instance()->display), wlr_output) {
 
 	auto* server = ZenithServer::instance();
 
@@ -49,19 +48,13 @@ ZenithOutput::ZenithOutput(struct wlr_output* wlr_output)
 	destroy.notify = output_destroy;
 	wl_signal_add(&wlr_output->events.destroy, &destroy);
 
-	wl_event_loop* event_loop = wl_display_get_event_loop(server->display);
-	schedule_frame_timer = wl_event_loop_add_timer(event_loop, [](void* data) {
-		auto* output = static_cast<struct wlr_output*>(data);
-		if (output->enabled)
-			wlr_output_schedule_frame(output);
-		return 0;
-	}, wlr_output);
-	// Flutter's clock must keep running while a page flip or a GPU fence is
-	// pending. Repaint scheduling can defer to that flip and has separate
-	// retry deadlines, so it cannot also serve as the animation clock.
-	vsync_timer = wl_event_loop_add_timer(event_loop, [](void* data) {
-		return vsync_callback(data);
-	}, server);
+	present_listener.notify = [](wl_listener* listener, void* data) {
+		ZenithOutput* output = wl_container_of(listener, output, present_listener);
+		auto* event = static_cast<wlr_output_event_present*>(data);
+		if (output->wlr_output->enabled)
+			output->scheduler.presented(*event);
+	};
+	wl_signal_add(&wlr_output->events.present, &present_listener);
 
 	scene_output = wlr_scene_output_create(server->scene, wlr_output);
 	scene_buffer = wlr_scene_buffer_create(&server->scene->tree, nullptr);
@@ -185,6 +178,11 @@ static bool output_layout_box(ZenithServer* server, wlr_output* wlr_output, wlr_
 	}
 	if (server->output_layout != nullptr) {
 		wlr_output_layout_get_box(server->output_layout, wlr_output, box_out);
+		// Dart reports toplevel geometry relative to the virtual desktop.
+		wlr_box extents{};
+		wlr_output_layout_get_box(server->output_layout, nullptr, &extents);
+		box_out->x -= extents.x;
+		box_out->y -= extents.y;
 	}
 	if (box_out->width <= 0 || box_out->height <= 0) {
 		box_out->x = 0;
@@ -270,7 +268,14 @@ void output_create_handle(wl_listener* listener, void* data) {
 		return;
 	}
 
-	auto output = std::make_shared<ZenithOutput>(wlr_output);
+	std::shared_ptr<ZenithOutput> output;
+	try {
+		output = std::make_shared<ZenithOutput>(wlr_output);
+	} catch (const std::exception& error) {
+		wlr_log(WLR_ERROR, "zenith: could not initialize output '%s': %s", wlr_output->name, error.what());
+		return;
+	}
+
 	if (!output->enable()) {
 		wlr_log(WLR_ERROR, "zenith: output '%s' starts disabled; it remains configurable", wlr_output->name);
 	}
@@ -295,21 +300,22 @@ void output_frame(wl_listener* listener, void* data) {
 		return;
 	}
 
-	ZenithOutput* vsync_output = server->output_manager->vsync_driver_output();
-	const bool is_vsync_driver = (output == vsync_output);
-
-	auto selection = zenith::render::select_output_frame(*source_swap_chain, output->schedule_frame_timer);
-	auto source_slot = std::move(selection.slot);
-	zenith::render::trace_frame_sample("latest-fence", output->wlr_output->name, 0, selection.latest_pending);
-	if (source_slot == nullptr || source_slot->buffer == nullptr) {
-		// Bootstrap: if we have no composed frame yet, still service one vsync
-		// tick so Flutter can produce the first frame.
-		if (is_vsync_driver) {
-			vsync_callback(server, output->wlr_output);
-		}
-		wl_event_source_timer_update(output->schedule_frame_timer, 1);
+	if (!output->scheduler.begin_frame())
 		return;
+
+	bool latest_pending = false;
+	auto source_slot = source_swap_chain->start_read_slot(&latest_pending);
+	zenith::render::trace_frame_sample("latest-fence", output->wlr_output->name, 0, latest_pending);
+	if (latest_pending) {
+		server->output_manager->presentation().wait_for_frame();
+		output->scheduler.retry(true);
+	} else {
+		output->scheduler.source_ready();
 	}
+
+	// The first Flutter publication will wake all outputs.
+	if (!source_slot || !source_slot->buffer)
+		return;
 
 	const bool cursor_repaint_requested = zenith::render::cursor_needs_repaint(
 		*output->wlr_output,
@@ -335,9 +341,6 @@ void output_frame(wl_listener* listener, void* data) {
 			}
 			source_slot = output->presented_slot;
 		} else {
-			// Back-pressure: don't request a new Flutter frame until the latest
-			// composed frame is actually ready for scanout.
-			wl_event_source_timer_update(output->schedule_frame_timer, 4);
 			return;
 		}
 	}
@@ -380,7 +383,6 @@ void output_frame(wl_listener* listener, void* data) {
 		// Never regress output content. Cursor-only retries use the retained
 		// displayed slot; intervening accepted frames had no output-local damage.
 		if (!cursor_repaint_requested || !output->presented_slot) {
-			if (is_vsync_driver) vsync_callback(server, output->wlr_output);
 			return;
 		}
 
@@ -392,7 +394,8 @@ void output_frame(wl_listener* listener, void* data) {
 	if (zenith::render::force_full_repaint())
 		damage = source_swap_chain->damage_history.full(zenith::render::DamageReason::Forced);
 
-	if (source_mapping_changed || output->last_scene_buffer == nullptr || output->cursor_cleanup_pending)
+	if (source_mapping_changed || output->last_scene_buffer == nullptr ||
+	    output->cursor_cleanup_pending || output->scheduler.needs_resubmit())
 		damage = source_swap_chain->damage_history.full(zenith::render::DamageReason::Generation);
 
 	const bool output_region_damaged = have_source_box
@@ -402,15 +405,13 @@ void output_frame(wl_listener* listener, void* data) {
 
 	const bool force_present = !same_generation || output->last_scene_buffer == nullptr ||
 		source_mapping_changed || cursor_repaint_requested || output->cursor_cleanup_pending ||
-		output->scene_commit_pending;
+		output->scene_commit_pending || output->scheduler.needs_resubmit();
 
 	if (!force_present && !output_region_damaged) {
 		output->last_presented_source_serial = std::max(output->last_presented_source_serial, source_frame_serial);
 		output->last_source_generation = source_slot->generation;
 		// Callback-only client commits must progress even when no pixels changed.
 		notify_legacy_clients_frame_done(server, output->wlr_output);
-		if (is_vsync_driver)
-			vsync_callback(server, output->wlr_output);
 		return;
 	}
 
@@ -437,24 +438,23 @@ void output_frame(wl_listener* listener, void* data) {
 	bool output_committed = false;
 	{
 		if (zenith::egl::should_defer_for_flutter_frame_rendering()) {
-			wl_event_source_timer_update(output->schedule_frame_timer, 16);
+			output->scheduler.retry();
 			return;
 		}
 		zenith::egl::TryGlContextGuard gl_guard;
 		if (!gl_guard.owns_lock()) {
-			wl_event_source_timer_update(output->schedule_frame_timer, 16);
+			output->scheduler.retry();
 			return;
 		}
 		zenith::render::FrameTimingScope commit_timer("scene-commit", output->wlr_output->name);
+		output->scheduler.begin_commit(source_slot->frame_serial.load());
 		output_committed = wlr_scene_output_commit(output->scene_output, nullptr);
+		output->scheduler.end_commit(output_committed);
 	}
 
 	if (!output_committed) {
-		// If committing fails for some reason, manually schedule a new frame, otherwise rendering stops completely.
-		// After 1 ms because if we do it right away, it will saturate the event loop and no other
-		// tasks will execute.
 		output->commit_failures.record("scene-output-commit", 0, 0, -1, output->wlr_output->name);
-		wl_event_source_timer_update(output->schedule_frame_timer, 1);
+		output->scheduler.retry();
 		return;
 	}
 
@@ -474,17 +474,11 @@ void output_frame(wl_listener* listener, void* data) {
 	}
 	swap_presented_slot(output, source_slot);
 
-	// Notify scene-managed surfaces that this output frame has been presented.
+	// Client frame callbacks advance on submission. Presentation feedback is separate.
 	timespec now{};
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	output->last_frame_commit_ns =
-		static_cast<uint64_t>(now.tv_sec) * 1'000'000'000ull + static_cast<uint64_t>(now.tv_nsec);
 	wlr_scene_output_send_frame_done(output->scene_output, &now);
 	notify_legacy_clients_frame_done(server, output->wlr_output);
-
-	if (is_vsync_driver) {
-		vsync_callback(server, output->wlr_output);
-	}
 }
 
 void output_request_state(wl_listener* listener, void* data) {
@@ -495,56 +489,6 @@ void output_request_state(wl_listener* listener, void* data) {
 	if (!server->output_manager->request_state(output, *event->state))
 		wlr_log(WLR_ERROR, "zenith: rejected backend state for output '%s'", output->wlr_output->name);
 
-}
-
-int vsync_callback(void* data) {
-	auto* server = static_cast<ZenithServer*>(data);
-	if (server == nullptr || server->output_manager == nullptr) {
-		return 0;
-	}
-	ZenithOutput* timing = server->output_manager->vsync_driver_output();
-	return vsync_callback(data, timing != nullptr ? timing->wlr_output : nullptr);
-}
-
-int vsync_callback(void* data, struct wlr_output* timing_output) {
-	auto* server = static_cast<ZenithServer*>(data);
-	if (server == nullptr) {
-		return 0;
-	}
-	auto& embedder_state = server->embedder_state;
-	if (embedder_state == nullptr) {
-		return 0;
-	}
-
-	auto* driver = server->output_manager->vsync_driver_output();
-	if (driver == nullptr || !driver->wlr_output->enabled) {
-		return 0;
-	}
-	uint64_t now = FlutterEngineGetCurrentTime();
-	auto chain = server->output_manager->composition_source_swap_chain();
-	if (!chain)
-		return 0;
-
-	auto dispatch = embedder_state->poll_vsync(
-		now, zenith::render::output_frame_interval_ns(timing_output), *chain);
-	if (dispatch.delay_ns != 0 || dispatch.baton.has_value()) {
-		zenith::render::trace_frame_sample("vsync-backpressure", driver->wlr_output->name, 0, dispatch.gpu_blocked);
-	}
-
-	if (dispatch.delay_ns != 0) {
-		// A no-damage output callback can run immediately at event-loop idle.
-		// Keep the baton pending until both refresh pacing and GPU admission
-		// allow another frame. The dedicated timer also resumes without input.
-		int delay_ms = static_cast<int>((dispatch.delay_ns + 999'999) / 1'000'000);
-		wl_event_source_timer_update(driver->vsync_timer, delay_ms);
-		zenith::render::trace_frame_sample("vsync-request", driver->wlr_output->name, 0, true);
-	} else if (dispatch.baton.has_value()) {
-		wl_event_source_timer_update(driver->vsync_timer, 0);
-		zenith::render::trace_frame_sample("vsync-request", driver->wlr_output->name, 0, false);
-		embedder_state->on_vsync(*dispatch.baton, now, dispatch.target_ns);
-	}
-
-	return 0;
 }
 
 std::shared_ptr<SwapChain<wlr_gles2_buffer>> create_output_swap_chain(
@@ -618,14 +562,8 @@ void output_destroy(wl_listener* listener, void* data) {
 	wl_list_remove(&output->request_state_listener.link);
 	wl_list_remove(&output->destroy.link);
 
-	if (output->schedule_frame_timer != nullptr) {
-		wl_event_source_remove(output->schedule_frame_timer);
-		output->schedule_frame_timer = nullptr;
-	}
-	if (output->vsync_timer != nullptr) {
-		wl_event_source_remove(output->vsync_timer);
-		output->vsync_timer = nullptr;
-	}
+	wl_list_remove(&output->present_listener.link);
+	output->scheduler.reset();
 
 	if (output->software_cursor_locked) {
 		wlr_output_lock_software_cursors(output->wlr_output, false);
@@ -655,7 +593,6 @@ void output_destroy(wl_listener* listener, void* data) {
 	output->last_dest_width = 0;
 	output->last_dest_height = 0;
 	output->last_presented_source_serial = 0;
-	output->last_frame_commit_ns = 0;
 	release_presented_slot(output);
 
 	server->output_manager->handle_output_removed(output);

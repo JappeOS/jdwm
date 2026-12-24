@@ -3,9 +3,136 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jdwm/jdwm.dart';
+import 'package:jdwm/src/ui/common/window_motion.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 
+import 'window_activation_test.dart' show sendEvent;
+
 void main() {
+  testWidgets('keyboard focus moves pacing between XDG and Xwayland windows',
+      (tester) async {
+    final outputs = <String?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('platform'), (call) async {
+      if (call.method == 'set_focused_output') {
+        outputs.add(call.arguments['id']);
+      }
+      return null;
+    });
+    final key = GlobalKey<WindowManagerState>();
+    await tester.pumpWidget(shadcn.Theme(
+      data: const shadcn.ThemeData(),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: WindowManager(key: key, monitors: const [
+          MonitorConfig(id: 'left', bounds: Rect.fromLTWH(-400, 0, 400, 600)),
+          MonitorConfig(id: 'right', bounds: Rect.fromLTWH(0, 0, 400, 600)),
+        ]),
+      ),
+    ));
+    await sendEvent(tester, 'map_toplevel_surface', 1, 'xdg');
+    await sendEvent(tester, 'map_toplevel_surface', 2, 'xwayland');
+    final manager = key.currentState!;
+    final windows = manager.getAllWindows();
+    windows[0]
+      ..monitorId = 'left'
+      ..windowRect = const Rect.fromLTWH(-350, 50, 300, 240);
+    windows[1]
+      ..monitorId = 'right'
+      ..windowRect = const Rect.fromLTWH(50, 50, 300, 240);
+    await tester.pump();
+    expect(outputs.last, 'right');
+    outputs.clear();
+    manager.requestFocus(windows[0]);
+    await tester.pump();
+    manager.requestFocus(windows[1]);
+    await tester.pump();
+    await sendEvent(tester, 'unmap_toplevel_surface', 2, 'xwayland');
+    // Focus may briefly clear while unmapping. The compositor retains the
+    // last enabled output until the new selection arrives.
+    expect(outputs.whereType<String>(), ['left', 'right', 'left']);
+    expect(outputs.last, 'left');
+    await sendEvent(tester, 'unmap_toplevel_surface', 1, 'xdg');
+    expect(outputs.last, isNull);
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
+  testWidgets(
+      'hotplug preserves motion ownership and focused output hysteresis',
+      (tester) async {
+    final outputs = <String?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('platform'), (call) async {
+      if (call.method == 'set_focused_output') {
+        outputs.add(call.arguments['id']);
+      }
+      return null;
+    });
+    final key = GlobalKey<WindowManagerState>();
+    const left =
+        MonitorConfig(id: 'left', bounds: Rect.fromLTWH(0, 0, 400, 600));
+    const right =
+        MonitorConfig(id: 'right', bounds: Rect.fromLTWH(400, 0, 400, 600));
+    Future<void> layout(List<MonitorConfig> monitors) async {
+      await tester.pumpWidget(shadcn.Theme(
+        data: const shadcn.ThemeData(),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: WindowManager(
+            key: key,
+            monitorBuilder: (_, __) => const SizedBox(),
+            monitorOverlayBuilder: (_, __) => const SizedBox(),
+            monitors: monitors,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    await layout([left]);
+    final wm = key.currentState!;
+    final window = WindowEntry(
+        icon: const AssetImage('unused'),
+        usesToolbar: false,
+        content: const SizedBox.expand());
+    wm.pushWindow(window);
+    window.windowRect = const Rect.fromLTWH(50, 100, 200, 150);
+    wm.requestFocus(window);
+    await tester.pumpAndSettle();
+    final motion = tester.state(find.byType(WindowMotion));
+    await layout([left, right]);
+    expect(tester.state(find.byType(WindowMotion)), same(motion));
+    expect(outputs.last, 'left');
+
+    outputs.clear();
+    for (final x in [300.0, 304.0, 307.0, 299.0]) {
+      window.windowRect = Rect.fromLTWH(x, 100, 200, 150);
+      await tester.pump();
+    }
+    expect(outputs, ['right']);
+    await layout([right, left]);
+    expect(tester.state(find.byType(WindowMotion)), same(motion));
+    await layout([left]);
+    expect(outputs.last, 'left');
+    await wm.requestMaximized(window.id, true);
+    await tester.pumpAndSettle();
+    wm.moveWindow(window, const Offset(4, 4), const Offset(150, 100), null);
+    await tester.pump();
+    expect(
+        tester
+            .renderObject<RenderWindowTransform>(find.byType(WindowMotion))
+            .active,
+        isFalse);
+    await wm.requestClose(window.id);
+    await tester.pump();
+    expect(find.byWidgetPredicate((w) => w is RawImage && w.image != null),
+        findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
   testWidgets('an empty backend inventory removes monitors and can recover',
       (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

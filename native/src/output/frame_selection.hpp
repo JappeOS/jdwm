@@ -1,30 +1,77 @@
 #pragma once
 
 #include "swap_chain.hpp"
-
-extern "C" {
+#include <functional>
 #include <wayland-server-core.h>
-}
 
 namespace zenith::render {
 
-template<class T>
-struct OutputFrameSelection {
-	std::shared_ptr<Slot<T>> slot;
-	bool latest_pending = false;
-};
+// A one-shot observer for the shared producer. Own only a duplicate descriptor,
+// never a slot lease. The callback must reselect and verify GPU readiness.
+class FrameReadiness {
+public:
+	FrameReadiness(wl_event_loop* loop, std::function<void()> wake)
+		: loop_(loop), wake_(std::move(wake)) {}
 
-template<class T>
-OutputFrameSelection<T> select_output_frame(SwapChain<T>& chain, wl_event_source* retry_timer) {
-	OutputFrameSelection<T> selection;
-	selection.slot = chain.start_read_slot(&selection.latest_pending);
-	if (selection.latest_pending) {
-		// Selecting an older ready frame must not consume the only repaint
-		// request for a newer GPU-pending frame. Keep checking even if this
-		// output has no damage and Flutter stops producing frames/input.
-		wl_event_source_timer_update(retry_timer, 4);
+	FrameReadiness(const FrameReadiness&) = delete;
+	FrameReadiness& operator=(const FrameReadiness&) = delete;
+
+	~FrameReadiness() { reset(); }
+
+	bool watching() const { return source_ != nullptr; }
+
+	void reset() {
+		if (source_) wl_event_source_remove(source_);
+		if (fd_ >= 0) close(fd_);
+		source_ = nullptr;
+		fd_ = -1;
 	}
-	return selection;
-}
+
+	template<class T>
+	bool watch_latest(SwapChain<T>& chain) {
+		std::scoped_lock lock(chain.mutex);
+		const auto& latest = chain.latest_buffer;
+		if (!latest) return false;
+
+		const auto serial = latest->frame_serial.load();
+		if (source_ && generation_ == latest->generation && serial_ == serial)
+			return true;
+
+		reset();
+		generation_ = latest->generation;
+		serial_ = serial;
+		return attach(latest->duplicate_ready_fence());
+	}
+
+	template<class T>
+	bool watch_admission(SwapChain<T>& chain) {
+		return watching() || attach(chain.duplicate_admission_fence());
+	}
+
+private:
+	bool attach(int fd) {
+		if (fd < 0) return false;
+		fd_ = fd;
+		source_ = wl_event_loop_add_fd(loop_, fd_, WL_EVENT_READABLE, dispatch, this);
+		if (!source_) reset();
+		return source_ != nullptr;
+	}
+
+	static int dispatch(int, uint32_t mask, void* data) {
+		auto& self = *static_cast<FrameReadiness*>(data);
+		self.reset();
+		// An error is not completion. The output's deadline retry remains armed.
+		if (mask == WL_EVENT_READABLE)
+			self.wake_();
+		return 0;
+	}
+
+	wl_event_loop* loop_;
+	std::function<void()> wake_;
+	wl_event_source* source_ = nullptr;
+	int fd_ = -1;
+	uint64_t generation_ = 0;
+	uint64_t serial_ = 0;
+};
 
 } // namespace zenith::render

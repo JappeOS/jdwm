@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <optional>
 
@@ -11,58 +12,70 @@ struct VsyncDispatch {
 	uint64_t delay_ns = 0;
 	uint64_t target_ns = 0;
 	bool gpu_blocked = false;
+	uint64_t start_ns = 0;
+	bool more_pending = false;
 };
 
-// Flutter requests on its thread; the Wayland thread polls on output events.
-// Idle/retry output events are not vblanks and must not generate extra ticks.
+// Only the request crosses from the engine's thread. All timestamps are in
+// monotonic nanoseconds. A clock handover keeps the last delivered tick.
 class VsyncScheduler {
 public:
 	void request(intptr_t baton) {
 		std::scoped_lock lock(mutex_);
-		pending_ = baton;
+		pending_.push_back(baton);
+	}
+
+	std::deque<intptr_t> drain() {
+		std::scoped_lock lock(mutex_);
+		std::deque<intptr_t> result;
+		result.swap(pending_);
+		return result;
 	}
 
 	template<class CanSchedule>
-	VsyncDispatch poll(uint64_t now_ns, uint64_t interval_ns, CanSchedule can_schedule) {
-		assert(interval_ns > 0);
+	VsyncDispatch poll(uint64_t now,
+					   uint64_t interval,
+		               CanSchedule can_schedule,
+	                   uint64_t phase = 0,
+					   uint64_t lead = 0) {
+		assert(interval > 0);
 		std::scoped_lock lock(mutex_);
+		if (pending_.empty())
+			return {};
 
-		if (!pending_) return {};
-		if (interval_ns != interval_ns_) {
-			interval_ns_ = interval_ns;
-			next_tick_ns_ = 0;
+		uint64_t tick = last_tick_ ? last_tick_ + interval : now;
+		if (phase) {
+			// Nearest point on the new refresh grid. At least half a period
+			// separates consecutive ticks even when switching equal-rate heads.
+			const auto earliest = last_tick_ ? last_tick_ + interval / 2 : now - std::min(now, interval - 1);
+			tick = earliest + (phase % interval + interval - earliest % interval) % interval;
 		}
 
-		// Allow small event-loop jitter around a refresh boundary, without
-		// resetting phase and drifting by a full timer millisecond each frame.
-		const uint64_t tolerance = std::min<uint64_t>(200'000, interval_ns / 20);
-		if (next_tick_ns_ > now_ns && next_tick_ns_ - now_ns > tolerance) {
-			return {std::nullopt, next_tick_ns_ - now_ns, 0};
-		}
+		// Moving from a slow head to a fast one must not move Flutter's
+		// target timestamp backwards.
+		if (tick + interval <= last_target_)
+			tick += ((last_target_ - tick) / interval) * interval;
 
-		// Before the refresh deadline there is no need to retry GPU admission.
+		if (tick > now)
+			return {std::nullopt, tick - now};
+
+		tick += ((now - tick) / interval) * interval;
+		if (lead && tick + interval <= now + lead)
+			return {std::nullopt, tick + interval - now};
+
 		if (!can_schedule())
-			return {std::nullopt, 1'000'000, 0, true};
+			return {std::nullopt, std::min<uint64_t>(interval / 5, 1'000'000), 0, true};
 
-		if (next_tick_ns_ == 0) {
-			next_tick_ns_ = now_ns + interval_ns;
-		} else if (now_ns >= next_tick_ns_) {
-			// Skip missed ticks after stalls/idle; never issue a catch-up burst.
-			next_tick_ns_ += ((now_ns - next_tick_ns_) / interval_ns + 1) * interval_ns;
-		} else {
-			next_tick_ns_ += interval_ns;
-		}
-		
-		// The pacing phase may be just ahead of now after a delayed callback.
-		// Give Flutter a full refresh interval to render, not a near-zero budget.
-		VsyncDispatch dispatch{pending_, 0, now_ns + interval_ns};
-		pending_.reset();
-		return dispatch;
+		last_tick_ = tick;
+		last_target_ = tick + interval;
+		auto baton = pending_.front();
+		pending_.pop_front();
+		return {baton, 0, tick + interval, false, tick, !pending_.empty()};
 	}
 
 private:
 	std::mutex mutex_;
-	std::optional<intptr_t> pending_;
-	uint64_t interval_ns_ = 0;
-	uint64_t next_tick_ns_ = 0;
+	std::deque<intptr_t> pending_;
+	uint64_t last_tick_ = 0;
+	uint64_t last_target_ = 0;
 };

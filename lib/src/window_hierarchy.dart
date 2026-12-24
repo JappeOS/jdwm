@@ -96,7 +96,7 @@ class _WindowHierarchyState extends State<WindowHierarchy> {
       if (widget.registry.lookup(entry.id) != null) continue;
       widget.motions.opening.remove(entry.id);
 
-      final frame = widget.motions.presentations[entry.id]?.closeFrame();
+      final frame = widget.motions.presentation(entry.id)?.closeFrame();
       if (frame != null) {
         _closing[entry.id] = (frame: frame, view: entry.backendViewId);
       }

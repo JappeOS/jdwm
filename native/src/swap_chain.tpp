@@ -230,6 +230,13 @@ bool SwapChain<T>::can_schedule_frame() {
 }
 
 template<class T>
+int SwapChain<T>::duplicate_admission_fence() {
+	std::scoped_lock lock(mutex);
+	auto pending = oldest_at_submission_limit_locked();
+	return pending ? pending->duplicate_ready_fence() : -1;
+}
+
+template<class T>
 zenith::render::Damage SwapChain<T>::repair_damage() {
 	std::scoped_lock lock(mutex);
 	if (zenith::render::force_full_repaint())

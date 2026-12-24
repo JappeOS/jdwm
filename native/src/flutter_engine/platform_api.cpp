@@ -280,6 +280,31 @@ void close_window(ZenithServer* server,
 	result->Success();
 }
 
+void set_focused_output(ZenithServer* server,
+                        const flutter::MethodCall<>& call,
+                        std::unique_ptr<flutter::MethodResult<>>&& result) {
+	const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+	if (!args) {
+		result->Error("invalid_arguments", "Expected an output argument map");
+		return;
+	}
+
+	auto it = args->find(flutter::EncodableValue("id"));
+	if (it == args->end() || (!it->second.IsNull() && !std::holds_alternative<std::string>(it->second))) {
+		result->Error("invalid_arguments", "Expected a nullable output name");
+		return;
+	}
+
+	if (auto* id = std::get_if<std::string>(&it->second)) {
+		server->callable_queue.enqueue([server, name = *id] {
+			if (!server->is_shutting_down())
+				server->output_manager->set_focused_output(name);
+		});
+	}
+
+	result->Success();
+}
+
 void set_window_resizing(ZenithServer* server,
                          const flutter::MethodCall<>& call,
                          std::unique_ptr<flutter::MethodResult<>>&& result) {

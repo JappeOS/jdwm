@@ -4,6 +4,7 @@
 #include <vector>
 #include <tuple>
 #include "output_configuration.hpp"
+#include "presentation_scheduler.hpp"
 #include <unordered_map>
 #include "swap_chain.hpp"
 #include "third_party/embedder.h"
@@ -21,6 +22,7 @@ namespace zenith {
 enum class VsyncDriverMode {
 	RenderOutput,
 	ActiveOutput,
+	CursorOutput,
 	HighestRefresh,
 };
 
@@ -50,6 +52,8 @@ public:
 	int composition_source_height() const;
 	ZenithOutput* current_render_output() const;
 	ZenithOutput* vsync_driver_output() const;
+	void set_focused_output(const std::string& id);
+	render::PresentationScheduler& presentation() const { return presentation_; }
 
 private:
 	struct OutputMapping {
@@ -71,7 +75,9 @@ private:
 	mutable bool display_enabled_ = true;
 	OutputSettings capture_output(ZenithOutput* output) const;
 	VsyncDriverMode vsync_mode_ = VsyncDriverMode::RenderOutput;
-	mutable ZenithOutput* active_output_ = nullptr;
+	mutable render::PresentationScheduler presentation_;
+	mutable ZenithOutput* focused_output_ = nullptr;
+	mutable ZenithOutput* cursor_driver_ = nullptr;
 	mutable ZenithOutput* last_cursor_output_ = nullptr;
 	mutable ZenithOutput* composition_format_output_ = nullptr;
 	mutable std::shared_ptr<SwapChain<wlr_gles2_buffer>> composition_swap_chain_ = nullptr;
@@ -82,7 +88,6 @@ private:
 	static void send_virtual_desktop_metrics(ZenithServer* server);
 	static void add_output_to_layout(ZenithServer* server, ZenithOutput* output);
 	static void update_scene_node_positions(ZenithServer* server);
-	void schedule_output_frame(ZenithOutput* output, bool force_immediate) const;
 	void ensure_composition_target() const;
 	void clear_composition_target() const;
 };

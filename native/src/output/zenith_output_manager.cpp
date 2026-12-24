@@ -3,10 +3,8 @@
 #include "server.hpp"
 #include "output.hpp"
 #include "cursor_debug.hpp"
-#include "presentation_timing.hpp"
 #include <algorithm>
 #include <cstdint>
-#include <ctime>
 #include <cstdlib>
 #include <utility>
 
@@ -53,7 +51,10 @@ static VsyncDriverMode parse_vsync_driver_mode_from_env() {
 	if (equals_ignore_case(value, "render") || equals_ignore_case(value, "source")) {
 		return VsyncDriverMode::RenderOutput;
 	}
-	if (equals_ignore_case(value, "active") || equals_ignore_case(value, "cursor")) {
+	if (equals_ignore_case(value, "cursor")) {
+		return VsyncDriverMode::CursorOutput;
+	}
+	if (equals_ignore_case(value, "active") || equals_ignore_case(value, "focused")) {
 		return VsyncDriverMode::ActiveOutput;
 	}
 	if (equals_ignore_case(value, "highest_refresh") || equals_ignore_case(value, "max_refresh") ||
@@ -68,7 +69,9 @@ static const char* vsync_mode_to_string(VsyncDriverMode mode) {
 		case VsyncDriverMode::RenderOutput:
 			return "render";
 		case VsyncDriverMode::ActiveOutput:
-			return "active";
+			return "focused";
+		case VsyncDriverMode::CursorOutput:
+			return "cursor";
 		case VsyncDriverMode::HighestRefresh:
 			return "highest_refresh";
 	}
@@ -169,12 +172,6 @@ static bool output_exists(ZenithServer* server, ZenithOutput* output) {
 	return false;
 }
 
-static uint64_t monotonic_now_ns() {
-	timespec now{};
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return static_cast<uint64_t>(now.tv_sec) * 1'000'000'000ull + static_cast<uint64_t>(now.tv_nsec);
-}
-
 static ZenithOutput* pick_highest_refresh_output(ZenithServer* server) {
 	if (server == nullptr) {
 		return nullptr;
@@ -199,7 +196,9 @@ static ZenithOutput* pick_highest_refresh_output(ZenithServer* server) {
 
 ZenithOutputManager::ZenithOutputManager(
 	ZenithServer* server)
-	: server_(server), vsync_mode_(parse_vsync_driver_mode_from_env()) {
+	: server_(server),
+	  vsync_mode_(parse_vsync_driver_mode_from_env()),
+	  presentation_(*server, wl_display_get_event_loop(server->display)) {
 	wlr_log(
 		WLR_INFO,
 		"zenith: vsync driver mode=%s (ZENITH_VSYNC_OUTPUT)",
@@ -327,7 +326,6 @@ void ZenithOutputManager::ensure_composition_target() const {
 			output->last_dest_width = 0;
 			output->last_dest_height = 0;
 			output->last_presented_source_serial = 0;
-			output->last_frame_commit_ns = 0;
 		}
 
 		wlr_log(
@@ -390,8 +388,10 @@ void ZenithOutputManager::handle_output_added(const std::shared_ptr<ZenithOutput
 void ZenithOutputManager::handle_output_removed(ZenithOutput* removed) const {
 	configured_.erase(removed->wlr_output);
 	wlr_output_layout_remove(server_->output_layout, removed->wlr_output);
-	if (active_output_ == removed)
-		active_output_ = nullptr;
+	if (focused_output_ == removed)
+		focused_output_ = nullptr;
+	if (cursor_driver_ == removed)
+		cursor_driver_ = nullptr;
 	if (last_cursor_output_ == removed)
 		last_cursor_output_ = nullptr;
 	if (composition_format_output_ == removed)
@@ -436,13 +436,13 @@ void ZenithOutputManager::schedule_cursor_frame(double x, double y) const {
 				: "<none>"
 		);
 	}
-	auto schedule_cursor_output = [this](ZenithOutput* output, bool cleanup_pending) {
+	auto schedule_cursor_output = [](ZenithOutput* output, bool cleanup_pending) {
 		if (output == nullptr || output->wlr_output == nullptr || !output->wlr_output->enabled) {
 			return;
 		}
 		output->cursor_frame_pending = true;
 		output->cursor_cleanup_pending = output->cursor_cleanup_pending || cleanup_pending;
-		schedule_output_frame(output, true);
+		output->scheduler.request();
 	};
 
 	for (const auto& output_ptr : server_->outputs) {
@@ -455,12 +455,10 @@ void ZenithOutputManager::schedule_cursor_frame(double x, double y) const {
 		const bool cursor_became_invisible = output->cursor_visible_last_event && !cursor_visible_now;
 		const bool is_cursor_output = output == cursor_output;
 		const bool is_previous_output = output == previous_output;
-		const bool is_driver_output = output == driver_output;
 
 		const bool needs_schedule =
 			is_cursor_output ||
 			is_previous_output ||
-			is_driver_output ||
 			cursor_visible_now ||
 			cursor_became_invisible;
 		const bool cleanup_pending =
@@ -481,17 +479,13 @@ void ZenithOutputManager::schedule_cursor_frame(double x, double y) const {
 		output->cursor_visible_last_event = cursor_visible_now;
 	}
 	last_cursor_output_ = cursor_output;
-	return;
 }
 
 void ZenithOutputManager::schedule_compositor_frame() const {
-	ZenithOutput* driver_output = vsync_driver_output();
-	for (const auto& output : server_->outputs) {
-		if (output != nullptr && output->wlr_output != nullptr) {
-			schedule_output_frame(output.get(), output.get() == driver_output);
-		}
-	}
-	return;
+	if (server_->is_shutting_down()) return;
+
+	for (const auto& output : server_->outputs)
+		output->scheduler.request();
 }
 
 void ZenithOutputManager::set_display_enabled(bool enable) const {
@@ -506,48 +500,28 @@ void ZenithOutputManager::set_display_enabled(bool enable) const {
 }
 
 void ZenithOutputManager::update_active_output_from_cursor(double x, double y) const {
-	ZenithOutput* hovered = output_for_cursor(x, y);
-	if (hovered != nullptr) {
-		active_output_ = hovered;
+	if (vsync_mode_ != VsyncDriverMode::CursorOutput)
+		return;
+
+	auto* hovered = output_for_cursor(x, y);
+	if (hovered && hovered != cursor_driver_) {
+		cursor_driver_ = hovered;
+		presentation_.poll();
 	}
 }
 
-void ZenithOutputManager::schedule_output_frame(ZenithOutput* output, bool force_immediate) const {
-	if (server_->is_shutting_down())
+void ZenithOutputManager::set_focused_output(const std::string& id) {
+	// When focus leaves the window stack, keep the last live clock.
+	if (id.empty() || vsync_mode_ != VsyncDriverMode::ActiveOutput)
 		return;
 
-	if (output == nullptr || output->wlr_output == nullptr || !output->wlr_output->enabled) {
-		return;
+	for (const auto& output : server_->outputs) {
+		if (output->wlr_output->enabled && id == output->wlr_output->name) {
+			focused_output_ = output.get();
+			presentation_.poll();
+			return;
+		}
 	}
-
-	if (force_immediate) {
-		wlr_output_schedule_frame(output->wlr_output);
-		return;
-	}
-
-	const uint64_t interval_ns = zenith::render::output_frame_interval_ns(output->wlr_output);
-	if (interval_ns == 0 || output->last_frame_commit_ns == 0) {
-		wlr_output_schedule_frame(output->wlr_output);
-		return;
-	}
-
-	const uint64_t now_ns = monotonic_now_ns();
-	const uint64_t target_ns = output->last_frame_commit_ns + interval_ns;
-	if (now_ns + 200'000ull >= target_ns) {
-		wlr_output_schedule_frame(output->wlr_output);
-		return;
-	}
-
-	const uint64_t delay_ns = target_ns - now_ns;
-	int delay_ms = static_cast<int>(delay_ns / 1'000'000ull);
-	if (delay_ms < 1) {
-		delay_ms = 1;
-	}
-	if (output->schedule_frame_timer != nullptr) {
-		wl_event_source_timer_update(output->schedule_frame_timer, delay_ms);
-		return;
-	}
-	wlr_output_schedule_frame(output->wlr_output);
 }
 
 std::shared_ptr<SwapChain<wlr_gles2_buffer>> ZenithOutputManager::composition_source_swap_chain() const {
@@ -574,17 +548,13 @@ ZenithOutput* ZenithOutputManager::current_render_output() const {
 }
 
 ZenithOutput* ZenithOutputManager::vsync_driver_output() const {
-	if (!output_exists(server_, active_output_))
-		active_output_ = nullptr;
-
 	switch (vsync_mode_) {
 		case VsyncDriverMode::RenderOutput:
 			return current_render_output();
 		case VsyncDriverMode::ActiveOutput:
-			if (active_output_ != nullptr) {
-				return active_output_;
-			}
-			return pick_highest_refresh_output(server_);
+			return output_exists(server_, focused_output_) ? focused_output_ : current_render_output();
+		case VsyncDriverMode::CursorOutput:
+			return output_exists(server_, cursor_driver_) ? cursor_driver_ : pick_highest_refresh_output(server_);
 		case VsyncDriverMode::HighestRefresh:
 			return pick_highest_refresh_output(server_);
 	}

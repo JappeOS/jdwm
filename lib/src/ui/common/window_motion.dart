@@ -20,9 +20,19 @@ bool windowAnimationsEnabled(BuildContext context) {
 
 /// Presentation hooks scoped to a single mounted manager.
 class WindowMotions {
-  final presentations = <WindowEntryId, WindowMotionState>{};
+  final _presentations = <WindowEntryId, WindowMotionState>{};
   final _targets = <Object, WindowMinimizeTargetResolver>{};
   final opening = <WindowEntryId>{};
+
+  WindowMotionState? presentation(WindowEntryId id) => _presentations[id];
+
+  void attach(WindowEntryId id, WindowMotionState state) {
+    _presentations[id] = state;
+  }
+
+  void detach(WindowEntryId id, WindowMotionState state) {
+    if (identical(_presentations[id], state)) _presentations.remove(id);
+  }
 
   VoidCallback register(WindowMinimizeTargetResolver resolver) {
     final token = Object();
@@ -94,7 +104,7 @@ class WindowMotionState extends State<WindowMotion>
   @override
   void initState() {
     super.initState();
-    widget.motions.presentations[widget.id] = this;
+    widget.motions.attach(widget.id, this);
     if (widget.minimized) _animation.value = 0;
   }
 
@@ -160,7 +170,7 @@ class WindowMotionState extends State<WindowMotion>
 
   @override
   void dispose() {
-    widget.motions.presentations.remove(widget.id);
+    widget.motions.detach(widget.id, this);
     _release();
     _animation.dispose();
     super.dispose();

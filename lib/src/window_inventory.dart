@@ -7,6 +7,10 @@ class _WindowInventory {
   final fullscreenMonitor = ValueNotifier<String?>(null);
   final summaries = <int, ValueNotifier<ManagedWindowInfo>>{};
   WindowEntry? _focused;
+  String? _output;
+  bool _queued = false;
+  bool _republish = false;
+  bool _disposed = false;
 
   _WindowInventory(this.manager);
 
@@ -35,18 +39,24 @@ class _WindowInventory {
   }
 
   void focus(WindowEntry? entry) {
-    _focused?.removeGeometryListener(_updateMonitor);
+    _focused?.removeListener(_updateMonitor);
     final oldId = _focused?.backendViewId;
     _focused = entry;
-    entry?.addGeometryListener(_updateMonitor);
+    entry?.addListener(_updateMonitor);
     if (oldId != null) update(oldId);
     final id = entry?.backendViewId;
     if (id != null) update(id);
     _updateMonitor();
   }
 
+  void layoutChanged() {
+    _republish = true;
+    _updateMonitor();
+  }
+
   void dispose() {
-    _focused?.removeGeometryListener(_updateMonitor);
+    _disposed = true;
+    _focused?.removeListener(_updateMonitor);
     order.dispose();
     fullscreenMonitor.dispose();
     for (final summary in summaries.values) {
@@ -55,6 +65,11 @@ class _WindowInventory {
   }
 
   void _updateMonitor() {
+    if (!_queued && manager._backendContainer != null) {
+      _queued = true;
+      scheduleMicrotask(_publishOutput);
+    }
+
     final entry = _focused;
     fullscreenMonitor.value = entry != null &&
             entry.backendViewId != null &&
@@ -63,6 +78,52 @@ class _WindowInventory {
             manager.windowsVisible
         ? entry.monitorId
         : null;
+  }
+
+  Future<void> _publishOutput() async {
+    _queued = false;
+    if (_disposed) return;
+
+    final entry = _focused;
+    final output = entry == null || entry.minimized || !manager.windowsVisible
+        ? null
+        : _mostVisibleOutput(manager.frameRectForWindow(entry));
+    if (output == _output && (!_republish || output == null)) return;
+
+    _republish = false;
+    _output = output;
+    try {
+      await manager._backendApi.setFocusedOutput(output);
+    } catch (error, stack) {
+      if (_disposed) return;
+      _republish = true;
+      FlutterError.reportError(FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          context: ErrorDescription('reporting the focused output')));
+    }
+  }
+
+  String? _mostVisibleOutput(Rect frame) {
+    String? best;
+    double largest = 0;
+    double current = 0;
+    double total = 0;
+    for (final monitor in manager._effectiveMonitors) {
+      final overlap = frame.intersect(monitor.bounds);
+      if (overlap.isEmpty) continue;
+
+      final area = overlap.width * overlap.height;
+      total += area;
+      if (monitor.id == _output) current = area;
+      if (area > largest) {
+        best = monitor.id;
+        largest = area;
+      }
+    }
+
+    // Keep a straddling window on one clock through small boundary movements.
+    return current > 0 && largest - current <= total * .05 ? _output : best;
   }
 
   ManagedWindowInfo _read(int id) {

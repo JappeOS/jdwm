@@ -150,7 +150,7 @@ void EmbedderState::run_engine() {
 			configure_and_run_engine();
 			platform_task_runner.set_engine(engine);
 			register_platform_api();
-			
+
 			// Dispatch on the Wayland thread only after Flutter startup succeeds.
 			// At this point the socket/backend are ready and the server event loop
 			// is running, so newly launched clients can connect and be serviced.
@@ -182,9 +182,17 @@ void EmbedderState::stop_engine() {
 		}
 		platform_task_runner.stop();
 		if (engine) {
+			// The platform queue has delivered all dispatched replies. Return
+			// outstanding requests even when shutdown follows display blanking.
+			for (auto baton : vsync_scheduler.drain()) {
+				const auto now = FlutterEngineGetCurrentTime();
+				FlutterEngineOnVsync(engine, baton, now, now + 16'666'666);
+			}
+
 			auto result = FlutterEngineShutdown(engine);
 			if (result != kSuccess)
 				wlr_log(WLR_ERROR, "zenith: Flutter shutdown failed: %d", result);
+
 			engine = nullptr;
 		}
 		messenger.SetEngine(nullptr);
@@ -331,6 +339,8 @@ void EmbedderState::register_platform_api() {
 				  pointer_exit(server, call, std::move(result));
 			  } else if (method_name == "close_window") {
 				  close_window(server, call, std::move(result));
+			  } else if (method_name == "set_focused_output") {
+				  set_focused_output(server, call, std::move(result));
 			  } else if (method_name == "set_window_resizing") {
 				  set_window_resizing(server, call, std::move(result));
 			  } else if (method_name == "resize_window") {
@@ -608,8 +618,12 @@ void EmbedderState::schedule_frame() {
 	});
 }
 
-VsyncDispatch EmbedderState::poll_vsync(uint64_t now_ns, uint64_t interval_ns, SwapChain<wlr_gles2_buffer>& chain) {
-	return vsync_scheduler.poll(now_ns, interval_ns, [&chain] { return chain.can_schedule_frame(); });
+VsyncDispatch EmbedderState::poll_vsync(uint64_t now_ns,
+										uint64_t interval_ns,
+										SwapChain<wlr_gles2_buffer>& chain,
+                                        uint64_t phase,
+										uint64_t lead) {
+	return vsync_scheduler.poll(now_ns, interval_ns, [&chain] { return chain.can_schedule_frame(); }, phase, lead);
 }
 
 void EmbedderState::set_baton(intptr_t p_baton) {

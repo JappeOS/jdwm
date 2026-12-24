@@ -64,6 +64,8 @@ struct SwapChain {
 	[[nodiscard]] std::shared_ptr<Slot<T>> start_read_slot(bool* latest_pending = nullptr);
 	// Nonblocking GPU admission check for the Wayland-thread vsync scheduler.
 	[[nodiscard]] bool can_schedule_frame();
+	// Caller owns the duplicate. Lease contention has no GPU fence.
+	[[nodiscard]] int duplicate_admission_fence();
 
 	virtual ~SwapChain();
 

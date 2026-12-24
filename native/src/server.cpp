@@ -312,7 +312,6 @@ void ZenithServer::initialize() {
 	        zenith_build_version(), zenith_build_git_commit(), zenith_build_timestamp());
 
 	display_scale = read_display_scale();
-	output_manager = std::make_unique<zenith::ZenithOutputManager>(this);
 	zenith_configure_drm_stability();
 	zenith_maybe_allow_software_renderer();
 
@@ -506,6 +505,7 @@ void ZenithServer::initialize() {
 	wl_list_init(&active_pointer_constraint_destroy.link);
 
 	// Called at the start for each available output, but also when the user plugs in a monitor.
+	output_manager = std::make_unique<zenith::ZenithOutputManager>(this);
 	new_output.notify = output_create_handle;
 	wl_signal_add(&backend->events.new_output, &new_output);
 
@@ -661,6 +661,7 @@ void ZenithServer::shutdown() {
 	system_keymap.reset();
 	shutting_down.store(true, std::memory_order_release);
 	wlr_log(WLR_INFO, "zenith: stopping Flutter");
+	if (output_manager) output_manager->presentation().shutdown();
 	if (embedder_state) embedder_state->stop_engine();
 	while (callable_queue.execute()) {}
 	wlr_log(WLR_INFO, "zenith: releasing clients and rendering resources");

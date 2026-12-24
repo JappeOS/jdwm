@@ -166,7 +166,7 @@ bool commit_framebuffer(EmbedderState* state, int ready_fence_fd) {
 			// Select completed content independently on each output. Even an
 			// unchanged output may owe client frame callbacks; skip GPU commits
 			// there only after checking its accumulated damage.
-			server->output_manager->schedule_compositor_frame();
+			server->output_manager->presentation().published();
 		}
 	});
 	return true;
@@ -181,7 +181,7 @@ void flutter_vsync_callback(void* userdata, intptr_t baton) {
 			if (server->output_manager != nullptr) {
 				// Service the paced request even while the output is waiting
 				// for a page flip. Frame publication schedules the repaint.
-				vsync_callback(server);
+				server->output_manager->presentation().poll();
 			}
 		});
 	}

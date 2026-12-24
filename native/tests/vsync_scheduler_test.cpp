@@ -53,15 +53,19 @@ int main() {
 	// frame or cause a refresh-boundary callback to miss an entire refresh.
 	scheduler.request(5);
 	auto early = scheduler.poll(late.target_ns + interval - 100'000, interval, ready);
-	assert(early.baton == 5);
-	assert(early.target_ns == late.target_ns + 2 * interval - 100'000);
+	assert(!early.baton && early.delay_ns == 100'000);
+	auto aligned = scheduler.poll(late.target_ns + interval, interval, ready);
+	assert(aligned.baton == 5);
+	assert(aligned.target_ns == late.target_ns + 2 * interval);
 
 	// Match the new driver output if its refresh rate changes.
 	scheduler.request(6);
 	constexpr uint64_t slower = 1'000'000'000ull / 60;
 	auto changed = scheduler.poll(resumed + 3 * interval, slower, ready);
-	assert(changed.baton == 6);
-	assert(changed.target_ns == resumed + 3 * interval + slower);
+	assert(!changed.baton);
+	auto switched = scheduler.poll(aligned.start_ns + slower, slower, ready);
+	assert(switched.baton == 6);
+	assert(switched.target_ns == aligned.start_ns + 2 * slower);
 
 	// Simulate Flutter requesting the next tick immediately after every reply
 	// while output callbacks arrive at 10 kHz with no page-flip to pace them.

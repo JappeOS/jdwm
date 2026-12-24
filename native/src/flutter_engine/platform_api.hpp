@@ -18,6 +18,10 @@ void close_window(ZenithServer* server,
                   const flutter::MethodCall<>& call,
                   std::unique_ptr<flutter::MethodResult<>>&& result);
 
+void set_focused_output(ZenithServer* server,
+                        const flutter::MethodCall<>& call,
+                        std::unique_ptr<flutter::MethodResult<>>&& result);
+
 void set_window_resizing(ZenithServer* server,
                          const flutter::MethodCall<>& call,
                          std::unique_ptr<flutter::MethodResult<>>&& result);

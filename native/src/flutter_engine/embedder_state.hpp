@@ -45,7 +45,11 @@ struct EmbedderState {
 
 	FlutterEngine get_engine() const;
 
-	VsyncDispatch poll_vsync(uint64_t now_ns, uint64_t interval_ns, SwapChain<wlr_gles2_buffer>& chain);
+	VsyncDispatch poll_vsync(uint64_t now_ns,
+							 uint64_t interval_ns,
+							 SwapChain<wlr_gles2_buffer>& chain,
+	                         uint64_t phase,
+							 uint64_t lead);
 
 	void set_baton(intptr_t baton);
 
@@ -58,7 +62,7 @@ struct EmbedderState {
 	void send_key_event(const KeyboardKeyEventMessage& message);
 
 	void register_external_texture(int64_t id);
-	
+
 	void notify_surface_destroyed(int64_t id, bool textured);
 
 	void mark_external_texture_frame_available(int64_t id);

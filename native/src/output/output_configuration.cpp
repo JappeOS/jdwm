@@ -237,20 +237,23 @@ void ZenithOutputManager::reconcile() const {
 				wlr_scene_output_layout_add_output(server_->scene_output_layout, layout, output->scene_output);
 		} else {
 			wlr_output_layout_remove(server_->output_layout, o);
-			if (output->schedule_frame_timer)
-				wl_event_source_timer_update(output->schedule_frame_timer, 0);
-			if (output->vsync_timer)
-				wl_event_source_timer_update(output->vsync_timer, 0);
+			// A temporary power-off preserves the configured desktop and focus.
+			if (focused_output_ == output.get() && (it == configured_.end() || !it->second.enabled))
+				focused_output_ = nullptr;
+			if (cursor_driver_ == output.get())
+				cursor_driver_ = nullptr;
 		}
 
 		if (output->scene_buffer)
 			wlr_scene_node_set_enabled(&output->scene_buffer->node, o->enabled);
-		output->last_frame_commit_ns = 0;
 	}
 
 	update_scene_node_positions(server_);
 	ensure_composition_target();
 	send_virtual_desktop_metrics(server_);
+	presentation_.reconcile();
+	if (composition_swap_chain_ && server_->embedder_state)
+		server_->embedder_state->schedule_frame();
 	refresh_xwayland_workareas();
 
 	if (server_->embedder_state)

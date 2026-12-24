@@ -1,59 +1,82 @@
 #include "output/frame_selection.hpp"
+#include "output/deadline_timer.hpp"
 
 #include <cassert>
 #include <sys/eventfd.h>
 
-struct TestOutput {
+using namespace zenith::render;
+
+static void check_readiness(wl_event_loop* loop) {
 	SwapChain<int> chain{{std::make_shared<int>(0), std::make_shared<int>(0),
 	                      std::make_shared<int>(0), std::make_shared<int>(0)}};
-	wl_event_source* timer = nullptr;
+	FlutterRect rect{0, 0, 100, 100};
+	auto publish = [&](int value, int fence = -1) {
+		*chain.start_write() = value;
+		chain.end_write({&rect, 1}, fence == -1 ? -1 : dup(fence));
+	};
+
 	int selected = 0;
 	int callbacks = 0;
+	FrameReadiness readiness(loop, [&] {
+		++callbacks;
+		selected = *chain.start_read_slot()->buffer;
+	});
 
-	void repaint() {
-		auto frame = zenith::render::select_output_frame(chain, timer);
-		assert(frame.slot);
-		selected = *frame.slot->buffer;
-	}
-};
+	publish(1);
+	int first = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+	int second = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+	assert(first >= 0 && second >= 0);
+	publish(2, first);
+	bool pending = false;
+	assert(*chain.start_read_slot(&pending)->buffer == 1 && pending);
+	assert(readiness.watch_latest(chain));
+	assert(readiness.watch_latest(chain)); // Both outputs share one subscription.
+	assert(wl_event_loop_dispatch(loop, 0) == 0 && callbacks == 0);
+
+	publish(3, second);
+	assert(readiness.watch_latest(chain));
+	int admitted = 0;
+	FrameReadiness admission(loop, [&] {
+		assert(chain.can_schedule_frame());
+		++admitted;
+	});
+	assert(!chain.can_schedule_frame());
+	assert(admission.watch_admission(chain));
+	assert(eventfd_write(first, 1) == 0);
+	assert(wl_event_loop_dispatch(loop, 0) == 0 && callbacks == 0);
+	assert(admitted == 1);
+	assert(eventfd_write(second, 1) == 0);
+	assert(wl_event_loop_dispatch(loop, 50) == 0);
+	assert(callbacks == 1 && selected == 3);
+	assert(wl_event_loop_dispatch(loop, 0) == 0 && callbacks == 1);
+
+	// Replacing the composition target detaches any outstanding watch.
+	eventfd_t count;
+	assert(eventfd_read(second, &count) == 0);
+	publish(4, second);
+	assert(readiness.watch_latest(chain));
+	readiness.reset();
+	assert(eventfd_write(second, 1) == 0);
+	assert(wl_event_loop_dispatch(loop, 0) == 0 && callbacks == 1);
+	close(first);
+	close(second);
+}
 
 int main() {
 	auto* loop = wl_event_loop_create();
 	assert(loop);
-	TestOutput output;
-	output.timer = wl_event_loop_add_timer(loop, [](void* data) {
-		auto* output = static_cast<TestOutput*>(data);
-		++output->callbacks;
-		output->repaint();
-		return 0;
-	}, &output);
-	assert(output.timer);
-	FlutterRect rect{0, 0, 100, 100};
-	auto damage = array_view<FlutterRect>(&rect, 1);
-	*output.chain.start_write() = 1;
-	output.chain.end_write(damage);
-	output.repaint();
-	assert(output.selected == 1);
+	check_readiness(loop);
 
-	// Wallpaper is the final submitted frame. It is not GPU-ready when the
-	// repaint runs, so the old desktop is selected and has no new damage.
-	int fence = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-	assert(fence >= 0);
-	*output.chain.start_write() = 2;
-	output.chain.end_write(damage, dup(fence));
-	output.repaint();
-	assert(output.selected == 1);
-
-	// The retry must stay alive even across more than one pending check.
-	assert(wl_event_loop_dispatch(loop, 50) == 0);
-	assert(output.callbacks == 1 && output.selected == 1);
-	assert(eventfd_write(fence, 1) == 0);
-	// No mouse event, new client commit, or Flutter frame is sent here.
-	assert(wl_event_loop_dispatch(loop, 50) == 0);
-	assert(output.callbacks == 2 && output.selected == 2);
-	assert(wl_event_loop_dispatch(loop, 0) == 0);
-	assert(output.callbacks == 2); // No permanent repaint loop after readiness.
-	close(fence);
-	wl_event_source_remove(output.timer);
+	int callbacks = 0;
+	{
+		DeadlineTimer timer(loop, [&] { ++callbacks; });
+		timer.arm(monotonic_now_ns());
+		timer.cancel();
+		assert(wl_event_loop_dispatch(loop, 0) == 0 && callbacks == 0);
+		timer.arm(monotonic_now_ns() + 200'000);
+		assert(wl_event_loop_dispatch(loop, 50) == 0 && callbacks == 1);
+		timer.arm(monotonic_now_ns());
+	}
+	assert(wl_event_loop_dispatch(loop, 0) == 0 && callbacks == 1);
 	wl_event_loop_destroy(loop);
 }
