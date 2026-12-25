@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'package:jdwm/src/window_entry.dart';
+import 'package:jdwm/src/ui/common/window_shadow.dart';
 import 'package:jdwm/src/window_registry.dart';
 import 'package:jdwm/src/window_manager.dart';
 import 'package:jdwm/src/ui/common/xdg_toplevel_surface.dart';
@@ -144,6 +145,61 @@ void main() {
     expect(window.maximized, isTrue);
     expect(manager.targetRectForWindow(window), full.deflate(30));
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('local windows open focused and chrome follows keyboard focus',
+      (tester) async {
+    final key = GlobalKey<WindowManagerState>();
+    final overlay = FocusNode();
+    addTearDown(overlay.dispose);
+    await tester.pumpWidget(shadcn.Theme(
+      data: const shadcn.ThemeData(),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(children: [
+          WindowManager(key: key, enableZenithBackend: false),
+          Focus(focusNode: overlay, child: const SizedBox()),
+        ]),
+      ),
+    ));
+    final manager = key.currentState!;
+    final first = entry(), second = entry();
+
+    void checkFocus(WindowEntry? active) {
+      expect(manager.activeWindowId.value, active?.id);
+      for (final window in manager.getAllWindows()) {
+        final focused = window == active;
+        expect(manager.localFocusNode(window.id)!.hasFocus, focused);
+        final shadow = find.ancestor(
+          of: find.byKey(window.repaintBoundaryKey),
+          matching: find.byType(WindowShadow),
+        );
+        expect(tester.widget<WindowShadow>(shadow).enabled, focused);
+        final header = find.descendant(
+          of: shadow,
+          matching: find.byType(shadcn.HeaderBar),
+        );
+        expect(tester.widget<shadcn.HeaderBar>(header).isActive, focused);
+      }
+    }
+
+    manager.pushWindow(first);
+    await tester.pumpAndSettle();
+    checkFocus(first);
+    manager.pushWindow(second);
+    await tester.pumpAndSettle();
+    checkFocus(second);
+
+    // An overlay can take focus without changing the window stacking order.
+    overlay.requestFocus();
+    await tester.pumpAndSettle();
+    checkFocus(null);
+    manager.requestFocus(first);
+    await tester.pumpAndSettle();
+    checkFocus(first);
+    await tester.pumpWidget(const SizedBox());
+    first.dispose();
+    second.dispose();
   });
 
   testWidgets('backend focus activates once and restores after an overlay',

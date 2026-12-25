@@ -462,7 +462,6 @@ class WindowManagerState extends State<WindowManager> {
     _updateBackendWindowSizeFromState(viewId, entry);
 
     pushWindow(entry);
-    requestFocus(entry);
 
     _attachBackendListeners(viewId, entry);
     _geometry.publishMaximize(entry);
@@ -793,6 +792,7 @@ class WindowManagerState extends State<WindowManager> {
     _registry.register(entry);
     _geometry.bind(entry);
     _notifyWindowStateListeners();
+    requestFocus(entry);
   }
 
   /// Captures the painted content of a visible mapping at logical resolution.
