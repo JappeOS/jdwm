@@ -14,6 +14,7 @@ import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 
 import 'ui/common/window_capture.dart';
 import 'ui/common/window_motion.dart';
+import 'ui/common/window_shadow.dart';
 import 'window_manager.dart';
 import 'window_entry.dart';
 import 'window_resize_gesture_detector.dart';
@@ -330,30 +331,22 @@ class _WindowState extends State<Window> {
     // SSD windows always use the same container type, avoiding gesture breaks
     // when toggling docked/maximized states.
     final theme = Theme.of(context);
-    final container = DualBorderOutlinedContainer(
-      key: _mainContainerKey,
-      hasBorder: hasBorder,
-      borderRadius: hasBorder ? theme.borderRadiusLg : BorderRadius.zero,
-      surfaceBlur: 0,
-      surfaceOpacity: 0,
-      boxShadow: hasBorder && isFocused
-          ? [
-              BoxShadow(
-                color: Colors.black.withAlpha(75),
-                blurRadius: 20,
-                spreadRadius: 3,
-                offset: const Offset(0, 10),
-              ),
-            ]
-          : null,
-      clipBehavior: Clip.antiAlias,
-      child: child,
+    final borderRadius = hasBorder ? theme.borderRadiusLg : BorderRadius.zero;
+    final container = WindowShadow.defaults(
+      enabled: hasBorder && isFocused,
+      borderRadius: borderRadius,
+      child: DualBorderOutlinedContainer(
+        key: _mainContainerKey,
+        hasBorder: hasBorder,
+        borderRadius: borderRadius,
+        surfaceBlur: 0,
+        surfaceOpacity: 0,
+        clipBehavior: hasBorder && isFocused ? Clip.antiAlias : Clip.hardEdge,
+        child: child,
+      ),
     );
 
-    final radius = subtractByBorder(
-      hasBorder ? theme.borderRadiusLg : BorderRadius.zero,
-      theme.scaling,
-    );
+    final radius = subtractByBorder(borderRadius, theme.scaling);
 
     // Keep this wrapper stable across decoration, focus and opacity changes.
     Widget backdrop(Widget child, Rect opaque) => WindowBackdrop(

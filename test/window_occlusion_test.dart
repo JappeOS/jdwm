@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:jdwm/src/ui/common/xdg_toplevel_surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jdwm/src/ui/common/window_backdrop.dart';
+import 'package:jdwm/src/ui/common/window_shadow.dart';
 import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 import 'package:jdwm/src/util/window_occlusion.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
@@ -193,18 +194,14 @@ void main() {
                 ])),
           ));
       if (chrome) {
-        content = shadcn.DualBorderOutlinedContainer(
+        content = WindowShadow.defaults(
           borderRadius: BorderRadius.circular(9),
-          surfaceBlur: 0,
-          surfaceOpacity: 0.5,
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x4b000000),
-                blurRadius: 20,
-                spreadRadius: 3,
-                offset: Offset(0, 10)),
-          ],
-          child: Column(children: [Expanded(child: content)]),
+          child: shadcn.DualBorderOutlinedContainer(
+            borderRadius: BorderRadius.circular(9),
+            surfaceBlur: 0,
+            surfaceOpacity: 0.5,
+            child: Column(children: [Expanded(child: content)]),
+          ),
         );
       }
       Widget backdrop = WindowBackdrop(
