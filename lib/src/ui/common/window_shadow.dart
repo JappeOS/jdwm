@@ -8,6 +8,17 @@ import 'package:flutter/widgets.dart';
 /// padding or intercepting input. Place this inside the window's backdrop
 /// filter so that the filter doesn't sample its own shadow.
 class WindowShadow extends StatelessWidget {
+  static const defaultConfig = ReusableShadowConfig(
+    color: Color(0x4b000000),
+    blurRadius: 20,
+    spreadRadius: 3,
+    offset: Offset(0, 10),
+  );
+
+  final ReusableShadowConfig config;
+  final bool enabled;
+  final Widget child;
+
   const WindowShadow(
     this.config, {
     super.key,
@@ -20,18 +31,9 @@ class WindowShadow extends StatelessWidget {
     BorderRadius borderRadius = BorderRadius.zero,
     this.enabled = true,
     required this.child,
-  }) : config = defaultConfig.copyWith(borderRadius: borderRadius);
-
-  static const defaultConfig = ReusableShadowConfig(
-    color: Color(0x4b000000),
-    blurRadius: 20,
-    spreadRadius: 3,
-    offset: Offset(0, 10),
-  );
-
-  final ReusableShadowConfig config;
-  final bool enabled;
-  final Widget child;
+  }) : config = defaultConfig.borderRadius == borderRadius
+      ? defaultConfig
+      : defaultConfig.copyWith(borderRadius: borderRadius);
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
