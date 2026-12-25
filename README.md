@@ -13,8 +13,13 @@ low-level surface widgets and FFI placeholder are no longer part of the shell AP
 
 - Replace `popWindow(entry)` with `await manager.requestClose(entry.id)`.
   For a native view ID, look up the current entry with `manager.clientWindow(viewId)`
-  and use the same command. A shell-owned window closes locally. A native close
-  request keeps the window registered until the client unmaps or is destroyed.
+  and use the same command. A native close request keeps the window registered
+  until the client unmaps or is destroyed.
+- Shell-owned windows close immediately by default. Set
+  `WindowEntry.onCloseRequested` to a callback returning `bool` or `Future<bool>`
+  to confirm closure. Return `true` to close or `false` to cancel. The headerbar
+  and `requestClose` share a pending decision. If the callback throws, the
+  window stays open and the request completes with the error.
 - Replace `entry.getScreenshot()` with `await manager.captureWindow(entry.id)`.
   A successful capture returns PNG bytes of the painted window content at
   logical resolution. An unavailable window or missing encoded data gives

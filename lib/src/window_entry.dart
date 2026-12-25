@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:jdwm/src/core/models/resize.dart';
@@ -9,6 +11,11 @@ class WindowEntry extends ChangeNotifier {
   final int? backendViewId;
   final Size minSize;
   final bool allowResize;
+
+  /// Called before a shell-owned window closes. Return true to close it or
+  /// false to keep it open. Native clients handle their own close requests.
+  FutureOr<bool> Function()? onCloseRequested;
+
   final _placement = _WindowPlacement();
   final _WindowPresentation _presentation;
   String _title;
@@ -20,6 +27,7 @@ class WindowEntry extends ChangeNotifier {
     required ImageProvider icon,
     required Widget content,
     this.backendViewId,
+    this.onCloseRequested,
     bool usesToolbar = true,
     WindowChromeMode? chromeMode,
     Size initialSize = const Size(600, 480),

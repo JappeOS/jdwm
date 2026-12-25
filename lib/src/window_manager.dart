@@ -161,6 +161,7 @@ class WindowManagerState extends State<WindowManager> {
   List<MonitorConfig>? _pendingLayout;
 
   final _localFocus = <WindowEntryId, FocusNode>{};
+  final _pendingLocalClose = <WindowEntryId, Future<void>>{};
   WindowEntryId? _restoreFocus;
   int? _activeView;
 
@@ -833,14 +834,34 @@ class WindowManagerState extends State<WindowManager> {
   List<WindowEntry> getWindowsOnMonitor(String monitorId) =>
       _registry.windows.where((entry) => entry.monitorId == monitorId).toList();
 
+  /// Requests closure through the local interceptor or the native client.
+  /// Completion does not imply the window closed. A local veto completes
+  /// normally, and a native client may remain mapped after the request.
   Future<void> requestClose(WindowEntryId id) {
     final entry = _registry.lookup(id);
     if (entry == null) return Future.value();
 
     final viewId = entry.backendViewId;
     if (viewId == null) {
-      _removeEntry(entry);
-      return Future.value();
+      final pending = _pendingLocalClose[id];
+      if (pending != null) return pending;
+      final intercept = entry.onCloseRequested;
+      if (intercept == null) {
+        _removeEntry(entry);
+        return Future.value();
+      }
+
+      // Register before invoking user code, which may trigger another close.
+      final result = Completer<void>();
+      _pendingLocalClose[id] = result.future;
+      result.complete(Future<bool>.sync(intercept).then<void>((allow) {
+        if (allow && mounted && identical(_registry.lookup(id), entry)) {
+          _removeEntry(entry);
+        }
+      }).whenComplete(() {
+        _pendingLocalClose.remove(id);
+      }));
+      return result.future;
     }
 
     final pending = _session!._pendingClose;

@@ -62,6 +62,66 @@ void main() {
     JdwmBackendSession.shared.dispose();
   });
 
+  testWidgets('local close shares the headerbar decision and allows retry',
+      (tester) async {
+    final calls = <MethodCall>[];
+    final manager = (await mountManager(tester, calls)).currentState!;
+    final decision = Completer<bool>();
+    var prompts = 0;
+    final entry = WindowEntry(
+      icon: const AssetImage('unused'),
+      content: const SizedBox.expand(),
+      onCloseRequested: () {
+        prompts++;
+        return decision.future;
+      },
+    );
+    manager.pushWindow(entry);
+    await tester.pumpAndSettle();
+    final header = find.byType(shadcn.HeaderBar);
+    tester.widget<shadcn.HeaderBar>(header).onClose!(tester.element(header));
+    final pending = manager.requestClose(entry.id);
+    expect(manager.requestClose(entry.id), same(pending));
+    expect(prompts, 1);
+    expect(manager.windowById(entry.id), same(entry));
+    decision.complete(false);
+    await pending;
+    expect(manager.windowById(entry.id), same(entry));
+    expect(manager.activeWindowId.value, entry.id);
+
+    entry.onCloseRequested = () => throw StateError('confirmation failed');
+    await expectLater(manager.requestClose(entry.id), throwsStateError);
+    expect(manager.windowById(entry.id), same(entry));
+    entry.onCloseRequested = () => true;
+    await manager.requestClose(entry.id);
+    expect(manager.windowById(entry.id), isNull);
+    expect(calls.where((call) => call.method == 'close_window'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
+  testWidgets(
+      'late local approval cannot close a window after manager disposal',
+      (tester) async {
+    final key = GlobalKey<WindowManagerState>();
+    await tester.pumpWidget(shadcn.Theme(
+      data: const shadcn.ThemeData(),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: WindowManager(key: key, enableZenithBackend: false),
+      ),
+    ));
+    final manager = key.currentState!;
+    final decision = Completer<bool>();
+    final entry = makeEntry()..onCloseRequested = () => decision.future;
+    manager.pushWindow(entry);
+    final pending = manager.requestClose(entry.id);
+    await tester.pumpWidget(const SizedBox());
+    decision.complete(true);
+    await pending;
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('backend maximize and drag restore follow native state',
       (tester) async {
     final calls = <MethodCall>[];
@@ -227,6 +287,7 @@ void main() {
 
       await map();
       final entry = manager.getAllWindows().single;
+      entry.onCloseRequested = () => fail('Native client owns the decision');
       final messenger = tester.binding.defaultBinaryMessenger;
       const channel = MethodChannel('platform');
       var reply = Completer<void>();
