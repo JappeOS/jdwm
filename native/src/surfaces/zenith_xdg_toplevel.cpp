@@ -1,4 +1,5 @@
 #include "zenith_xdg_toplevel.hpp"
+#include "resize_policy.hpp"
 #include "server.hpp"
 #include "window_metadata/window_metadata.hpp"
 #include "zenith_toplevel_decoration.hpp"
@@ -70,6 +71,11 @@ void ZenithXdgToplevel::set_visible(bool value) {
 
 bool ZenithXdgToplevel::visible() const {
 	return is_visible;
+}
+
+bool ZenithXdgToplevel::allow_resize() const {
+	const auto& state = xdg_toplevel->current;
+	return zenith::allows_resize(state.min_width, state.min_height, state.max_width, state.max_height);
 }
 
 bool ZenithXdgToplevel::maximized() const {
@@ -279,6 +285,9 @@ void zenith_xdg_toplevel_request_move(wl_listener* listener, void* data) {
 
 void zenith_xdg_toplevel_request_resize(wl_listener* listener, void* data) {
 	ZenithXdgToplevel* zenith_xdg_toplevel = wl_container_of(listener, zenith_xdg_toplevel, request_resize);
+	if (!zenith_xdg_toplevel->allow_resize())
+		return;
+		
 	auto* event = static_cast<wlr_xdg_toplevel_resize_event*>(data);
 	auto edge = static_cast<xdg_toplevel_resize_edge>(event->edges);
 	if (edge == XDG_TOPLEVEL_RESIZE_EDGE_NONE) {

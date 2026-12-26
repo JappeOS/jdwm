@@ -10,7 +10,13 @@ class WindowEntry extends ChangeNotifier {
   final WindowEntryId id;
   final int? backendViewId;
   final Size minSize;
-  final bool allowResize;
+
+  /// Whether this window can be minimized. Always true for native clients.
+  final bool allowMinimize;
+
+  /// Whether this window can be maximized. Always true for native clients.
+  /// Docking and fullscreen are independent of maximization.
+  final bool allowMaximize;
 
   /// Fits a floating shell-owned window to its content and toolbar, up to the
   /// monitor's usable size. Disables manual resizing. Managed layouts such as
@@ -21,7 +27,7 @@ class WindowEntry extends ChangeNotifier {
   /// false to keep it open. Native clients handle their own close requests.
   FutureOr<bool> Function()? onCloseRequested;
 
-  final _placement = _WindowPlacement();
+  final _WindowPlacement _placement;
   final _WindowPresentation _presentation;
   String _title;
   WindowChromeMode _chromeMode;
@@ -38,9 +44,14 @@ class WindowEntry extends ChangeNotifier {
     Size initialSize = const Size(600, 480),
     this.minSize = const Size.square(100),
     bool allowResize = true,
+    bool allowMinimize = true,
+    bool allowMaximize = true,
     bool sizeToContent = false,
   })  : sizeToContent = backendViewId == null && sizeToContent,
-        allowResize = allowResize && (backendViewId != null || !sizeToContent),
+        _placement = _WindowPlacement(
+            backendViewId != null || (allowResize && !sizeToContent)),
+        allowMinimize = backendViewId != null || allowMinimize,
+        allowMaximize = backendViewId != null || allowMaximize,
         id = WindowEntryId(),
         _title = title,
         _presentation = _WindowPresentation(content, icon),
@@ -72,6 +83,7 @@ class WindowEntry extends ChangeNotifier {
   WindowChromeMode get chromeMode => _chromeMode;
   Rect get windowRect => _placement.windowRect;
   Widget? get toolbar => _presentation.toolbar;
+  bool get allowResize => _placement.allowResize;
   bool get maximized => _placement.maximized;
   bool get fullscreen => _placement.fullscreen;
   set fullscreen(bool value) => _placement.fullscreen = value;
@@ -115,10 +127,18 @@ class WindowEntry extends ChangeNotifier {
     notifyListeners();
   }
 
-  set maximized(bool value) => _placement.maximized = value;
+  set allowResize(bool value) {
+    if (sizeToContent) return;
+    _placement.allowResize = value;
+  }
+
+  set maximized(bool value) {
+    if (value && !allowMaximize) return;
+    _placement.maximized = value;
+  }
 
   set minimized(bool value) {
-    if (_minimized == value) return;
+    if (_minimized == value || (value && !allowMinimize)) return;
     _minimized = value;
     notifyListeners();
   }
@@ -194,8 +214,11 @@ class _WindowPresentation {
 }
 
 class _WindowPlacement extends ChangeNotifier {
+  _WindowPlacement(this._allowResize);
+
   String? _monitorId;
   Rect _windowRect = Rect.zero;
+  bool _allowResize;
   bool _maximized = false;
   bool _fullscreen = false;
   WindowDock _windowDock = WindowDock.normal;
@@ -246,6 +269,14 @@ class _WindowPlacement extends ChangeNotifier {
   set windowDock(WindowDock value) {
     if (_windowDock == value) return;
     _windowDock = value;
+    notifyListeners();
+  }
+
+  bool get allowResize => _allowResize;
+
+  set allowResize(bool value) {
+    if (_allowResize == value) return;
+    _allowResize = value;
     notifyListeners();
   }
 

@@ -49,6 +49,7 @@ class ManagedWindowInfo {
   final bool maximized;
   final bool focused;
   final bool fullscreen;
+  final bool allowResize;
 
   const ManagedWindowInfo({
     required this.viewId,
@@ -59,6 +60,7 @@ class ManagedWindowInfo {
     required this.maximized,
     required this.focused,
     this.fullscreen = false,
+    this.allowResize = true,
     this.metadata = const ClientWindowMetadata(),
   });
 
@@ -75,11 +77,12 @@ class ManagedWindowInfo {
       maximized == other.maximized &&
       focused == other.focused &&
       fullscreen == other.fullscreen &&
+      allowResize == other.allowResize &&
       metadata == other.metadata;
 
   @override
   int get hashCode => Object.hash(viewId, protocol, title, appId, visible,
-      maximized, focused, fullscreen, metadata);
+      maximized, focused, fullscreen, allowResize, metadata);
 }
 
 enum ManagedWindowProtocol {
@@ -451,9 +454,9 @@ class WindowManagerState extends State<WindowManager> {
     }
 
     final entry = JdwmBackendSession._clientEntry(viewId);
-    final initialDecoration =
-        _backendContainer!.read(xdgToplevelStatesProvider(viewId)).decoration;
-    entry.chromeMode = initialDecoration == ToplevelDecoration.serverSide
+    final initial = _backendContainer!.read(xdgToplevelStatesProvider(viewId));
+    entry.allowResize = initial.allowResize;
+    entry.chromeMode = initial.decoration == ToplevelDecoration.serverSide
         ? WindowChromeMode.decorated
         : WindowChromeMode.borderless;
     entry.title = _resolvedBackendWindowTitle(
@@ -480,8 +483,8 @@ class WindowManagerState extends State<WindowManager> {
       }
     }
 
-    final detachFocus = _backendFocusNodeDetachers.remove(viewId);
-    detachFocus?.call();
+    final detach = _backendFocusNodeDetachers.remove(viewId);
+    detach?.call();
     _geometry.remove(entry);
     _removeEntry(entry);
   }
@@ -518,6 +521,26 @@ class WindowManagerState extends State<WindowManager> {
     _backendFocusNodeDetachers[viewId] = () {
       focusNode.removeListener(onFocusChange);
     };
+
+    subs.add(
+      _backendContainer!.listen(
+        state.select((v) => v.allowResize),
+        (_, next) {
+          if (entry.allowResize == next) return;
+          entry.allowResize = next;
+          if (!next) {
+            if (entry.backendInteractiveResizeEdge != null) {
+              _interaction.cancel(entry);
+            } else {
+              _geometry.finishResize(entry, cancel: true);
+            }
+          }
+          _inventory.update(viewId);
+          _notifyWindowStateListeners();
+        },
+        fireImmediately: true,
+      ),
+    );
 
     subs.add(
       _backendContainer!.listen(
@@ -875,7 +898,7 @@ class WindowManagerState extends State<WindowManager> {
 
   Future<void> requestMinimize(WindowEntryId id) async {
     final entry = _registry.lookup(id);
-    if (entry == null || entry.minimized) return;
+    if (entry == null || !entry.allowMinimize || entry.minimized) return;
 
     final viewId = entry.backendViewId;
     if (viewId == null) {
@@ -901,6 +924,7 @@ class WindowManagerState extends State<WindowManager> {
   Future<void> requestMaximized(WindowEntryId id, bool value) async {
     final entry = _registry.lookup(id);
     if (entry == null || entry.maximized == value) return;
+    if (value && !entry.allowMaximize) return;
 
     final viewId = entry.backendViewId;
     if (value) {
@@ -1113,9 +1137,16 @@ class WindowManagerState extends State<WindowManager> {
   }
 
   void resizeFromDrag(
-      WindowEntry entry, Rect start, Offset delta, ResizeEdge edge) {
+    WindowEntry entry,
+    Rect start,
+    Offset delta,
+    ResizeEdge edge,
+  ) {
+    if (!entry.allowResize) return;
+
     _motions.presentation(entry.id)?.interact();
     final target = _geometry.resizeBounds(start, entry.minSize, delta, edge);
+
     if (entry.backendViewId == null) {
       entry.windowRect = target;
     } else {
@@ -1125,6 +1156,7 @@ class WindowManagerState extends State<WindowManager> {
 
   void resizeClient(WindowEntry entry, Size size, ResizeEdge edge) {
     if (!windowsVisible ||
+        !entry.allowResize ||
         entry.fullscreen ||
         entry.backendViewId == null ||
         _registry.lookup(entry.id) != entry) {

@@ -1,5 +1,6 @@
 #include "window_metadata/window_metadata.hpp"
 #include "zenith_xwayland_toplevel.hpp"
+#include "resize_policy.hpp"
 
 #include "server.hpp"
 #include "surfaces/zenith_surface.hpp"
@@ -76,6 +77,42 @@ ZenithXwaylandToplevel::ZenithXwaylandToplevel(wlr_xwayland_surface* xwayland_su
 
 ZenithXwaylandToplevel::~ZenithXwaylandToplevel() {
 	detach_surface_listeners();
+}
+
+bool ZenithXwaylandToplevel::allow_resize() const {
+	const auto* hints = xwayland_surface->size_hints;
+	return !hints || zenith::allows_resize(hints->min_width, hints->min_height,
+	                                     hints->max_width, hints->max_height);
+}
+
+void ZenithXwaylandToplevel::watch_size_hints(wlr_xwayland* xwayland) {
+	// wlroots 0.19 emits set_hints for WM_HINTS only. WM_NORMAL_HINTS can
+	// change without a buffer commit. Let the XWM parse the property first,
+	// then look up the live mapping on the next Wayland event loop turn.
+	xwayland->user_event_handler = [](wlr_xwayland*, xcb_generic_event_t* event) {
+		if ((event->response_type & 0x7f) != XCB_PROPERTY_NOTIFY)
+			return false;
+
+		const auto* property = reinterpret_cast<xcb_property_notify_event_t*>(event);
+		if (property->atom != XCB_ATOM_WM_NORMAL_HINTS)
+			return false;
+
+		auto* server = ZenithServer::instance();
+		server->callable_queue.enqueue([server, window = property->window] {
+			if (server->is_shutting_down())
+				return;
+
+			for (const auto& [surface, toplevel] : server->xwayland_surfaces) {
+				if (surface->window_id != window || !toplevel->is_mapped)
+					continue;
+				toplevel->emit_commit();
+				server->output_manager->schedule_compositor_frame();
+				break;
+			}
+		});
+
+		return false;
+	};
 }
 
 bool ZenithXwaylandToplevel::managed() const {
@@ -439,7 +476,7 @@ void zenith_xwayland_surface_request_move(wl_listener* listener, void* data) {
 void zenith_xwayland_surface_request_resize(wl_listener* listener, void* data) {
 	ZenithXwaylandToplevel* toplevel = wl_container_of(listener, toplevel, request_resize);
 	auto* event = static_cast<wlr_xwayland_resize_event*>(data);
-	if (!toplevel->ensure_registered() || !toplevel->managed()) {
+	if (!toplevel->ensure_registered() || !toplevel->managed() || !toplevel->allow_resize()) {
 		return;
 	}
 	auto edge = static_cast<xdg_toplevel_resize_edge>(event->edges);

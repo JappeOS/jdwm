@@ -74,6 +74,37 @@ void main() {
     JdwmBackendSession.shared.dispose();
   });
 
+  testWidgets('a client becoming fixed-size ends an active resize',
+      (tester) async {
+    final calls = <MethodCall>[];
+    final wm = (await mountManager(tester, calls)).currentState!;
+    await sendEvent(tester, 'map_toplevel_surface', 1, 'xdg');
+    final entry = wm.clientWindow(1)!;
+    entry.windowRect = const Rect.fromLTWH(150, 100, 240, 160);
+    await tester.pumpAndSettle();
+    final pointer = await tester.startGesture(entry.windowRect.center);
+    await sendEvent(tester, 'interactive_resize', 1, 'xdg', {'edge': 8});
+    await pointer.moveBy(const Offset(20, 0));
+    await tester.pump();
+    expect(entry.backendInteractiveResizeEdge, isNotNull);
+    await sendEvent(
+        tester, 'commit_toplevel_surface', 1, 'xdg', {'allow_resize': false});
+    expect(entry.backendInteractiveResizeEdge, isNull);
+    expect(entry.allowResize, isFalse);
+    expect(
+        calls
+            .where((call) => call.method == 'set_window_resizing')
+            .map((call) => call.arguments['resizing']),
+        [true, false]);
+    calls.clear();
+    await pointer.moveBy(const Offset(20, 0));
+    await pointer.up();
+    await tester.pump();
+    expect(calls.where((call) => call.method == 'resize_window'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
   testWidgets('a client edge resize ends on release or cancellation',
       (tester) async {
     final calls = <MethodCall>[];

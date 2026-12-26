@@ -24,6 +24,7 @@ abstract class XdgToplevelState with _$XdgToplevelState {
     required bool visible,
     required bool maximized,
     @Default(false) bool fullscreen,
+    @Default(true) bool allowResize,
     required Object interactiveMoveRequested,
     required ResizeEdgeObject interactiveResizeRequested,
     required ToplevelDecoration decoration,
@@ -57,6 +58,11 @@ class XdgToplevelStates extends _$XdgToplevelStates {
 
   void requestInteractiveMove() {
     state = state.copyWith(interactiveMoveRequested: Object());
+  }
+
+  void setAllowResize(bool value) {
+    if (state.allowResize == value) return;
+    state = state.copyWith(allowResize: value);
   }
 
   void requestInteractiveResize(ResizeEdge edge) {

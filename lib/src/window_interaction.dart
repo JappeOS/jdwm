@@ -31,6 +31,7 @@ class _WindowInteraction {
 
   void begin(WindowEntry entry, ResizeEdge? edge) {
     if (_pointer != null ||
+        (edge != null && !entry.allowResize) ||
         !manager.windowsVisible ||
         entry.minimized ||
         entry.fullscreen) {
@@ -69,6 +70,7 @@ class _WindowInteraction {
 
     final owner = _owner!;
     if (event.buttons == 0 ||
+        (_edge != null && !owner.allowResize) ||
         !manager.windowsVisible ||
         owner.minimized ||
         owner.fullscreen) {

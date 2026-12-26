@@ -541,11 +541,17 @@ class PlatformApi extends _$PlatformApi {
           if (role != XdgSurfaceRole.toplevel) return;
         }
         if (mapped) {
+          if (event.allowResize case final value?) {
+            ref
+                .read(xdgToplevelStatesProvider(id).notifier)
+                .setAllowResize(value);
+          }
           _ensureToplevelRole(id);
           _mapToplevelView(id);
         } else {
           _unmapToplevelView(id);
         }
+
       case WindowEventKind.commit:
         final bounds = event.bounds;
         if (bounds == null) {
@@ -561,9 +567,11 @@ class PlatformApi extends _$PlatformApi {
           ref.read(xdgToplevelStatesProvider(id).notifier).setDecoration(value);
         }
         _applyWindowMetadata(event);
+
       case WindowEventKind.title:
       case WindowEventKind.appId:
         _applyWindowMetadata(event);
+
       case WindowEventKind.state:
         ref.read(xdgToplevelStatesProvider(id).notifier).setWindowState(
             visible: event.visible!,
@@ -579,6 +587,7 @@ class PlatformApi extends _$PlatformApi {
 
   void _applyWindowMetadata(WindowEvent event) {
     final top = ref.read(xdgToplevelStatesProvider(event.id).notifier);
+    if (event.allowResize case final value?) top.setAllowResize(value);
     if (event.title case final value?) top.setTitle(value);
     if (event.appId case final value?) top.setAppId(value);
     _upsertWindowInfo(event.id,
@@ -606,6 +615,7 @@ class PlatformApi extends _$PlatformApi {
     ref.read(windowMetadataProvider.notifier).remove(viewId);
     _removeWindowInfo(viewId);
     if (wasMapped) {
+      ref.read(xdgToplevelStatesProvider(viewId).notifier).setAllowResize(true);
       state.windowUnmappedSink.add(viewId);
     }
   }
@@ -620,6 +630,7 @@ class PlatformApi extends _$PlatformApi {
       visible: toplevel.visible,
       maximized: toplevel.maximized,
       fullscreen: toplevel.fullscreen,
+      allowResize: toplevel.allowResize,
     );
   }
 
@@ -649,6 +660,7 @@ class PlatformApi extends _$PlatformApi {
       visible: visible ?? previous?.visible ?? fallback.visible,
       maximized: maximized ?? previous?.maximized ?? fallback.maximized,
       fullscreen: fullscreen ?? previous?.fullscreen ?? fallback.fullscreen,
+      allowResize: fallback.allowResize,
       metadata: ref.read(windowMetadataProvider)[viewId] ??
           const ClientWindowMetadata(),
     );
@@ -847,6 +859,7 @@ class BackendWindowInfo {
     required this.visible,
     required this.maximized,
     this.fullscreen = false,
+    this.allowResize = true,
     this.metadata = const ClientWindowMetadata(),
   });
 
@@ -858,6 +871,7 @@ class BackendWindowInfo {
   final bool visible;
   final bool maximized;
   final bool fullscreen;
+  final bool allowResize;
 
   bool get hasAppId => appId.trim().isNotEmpty;
 
@@ -877,12 +891,22 @@ class BackendWindowInfo {
         other.visible == visible &&
         other.maximized == maximized &&
         other.fullscreen == fullscreen &&
+        other.allowResize == allowResize &&
         identical(other.metadata, metadata);
   }
 
   @override
   int get hashCode => Object.hash(
-      viewId, protocol, title, appId, visible, maximized, fullscreen, metadata);
+    viewId,
+    protocol,
+    title,
+    appId,
+    visible,
+    maximized,
+    fullscreen,
+    allowResize,
+    metadata,
+  );
 }
 
 @immutable

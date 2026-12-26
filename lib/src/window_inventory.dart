@@ -141,6 +141,7 @@ class _WindowInventory {
       visible: state.visible,
       maximized: state.maximized,
       fullscreen: state.fullscreen,
+      allowResize: state.allowResize,
       focused: manager._activeView == id,
     );
   }

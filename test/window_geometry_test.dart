@@ -12,6 +12,32 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'window_activation_test.dart' show mountManager, sendEvent;
 
 void main() {
+  test('the shell controls resizing only for its own manually sized windows',
+      () {
+    WindowEntry window({int? viewId, bool sizeToContent = false}) =>
+        WindowEntry(
+          icon: const AssetImage('unused'),
+          content: const SizedBox.shrink(),
+          backendViewId: viewId,
+          sizeToContent: sizeToContent,
+          allowResize: false,
+        );
+    final local = window();
+    final fitted = window(sizeToContent: true);
+    final native = window(viewId: 1);
+    expect(local.allowResize, isFalse);
+    local.allowResize = true;
+    expect(local.allowResize, isTrue);
+    local.allowResize = false;
+    expect(local.allowResize, isFalse);
+    fitted.allowResize = true;
+    expect(fitted.allowResize, isFalse);
+    expect(native.allowResize, isTrue);
+    local.dispose();
+    fitted.dispose();
+    native.dispose();
+  });
+
   testWidgets('legacy maximize size keeps the global wire payload',
       (tester) async {
     final container = ProviderContainer();
@@ -73,7 +99,143 @@ void main() {
     JdwmBackendSession.shared.dispose();
   });
 
+  testWidgets('fixed-size windows snap to usable edges without stretching',
+      (tester) async {
+    final wm = (await mountManager(tester, [])).currentState!;
+    final entry = WindowEntry(
+      icon: const AssetImage('unused'),
+      content: const SizedBox.expand(),
+      allowResize: false,
+      usesToolbar: false,
+    );
+    wm.pushWindow(entry);
+    const floating = Rect.fromLTWH(200, 125, 210, 160);
+    entry.windowRect = floating;
+    await tester.pumpAndSettle();
+    wm.resizeFromDrag(entry, floating, const Offset(50, 25), ResizeEdge.right);
+    expect(entry.windowRect, floating);
+
+    for (final (dock, origin) in [
+      (WindowDock.topLeft, const Offset(130, 30)),
+      (WindowDock.top, const Offset(200, 30)),
+      (WindowDock.topRight, const Offset(460, 30)),
+      (WindowDock.left, const Offset(130, 125)),
+      (WindowDock.right, const Offset(460, 125)),
+      (WindowDock.bottomLeft, const Offset(130, 310)),
+      (WindowDock.bottom, const Offset(200, 310)),
+      (WindowDock.bottomRight, const Offset(460, 310)),
+    ]) {
+      entry.windowDock = dock;
+      await tester.pumpAndSettle();
+      expect(wm.frameRectForWindow(entry), origin & floating.size);
+      expect(tester.getRect(find.byKey(entry.repaintBoundaryKey)),
+          origin & floating.size);
+      expect(entry.windowRect, floating);
+    }
+
+    entry.windowDock = WindowDock.normal;
+    wm.finishWindowMove(entry, const Offset(400, 5));
+    expect(entry.windowDock, WindowDock.top);
+    expect(entry.maximized, isFalse);
+    await wm.requestMaximized(entry.id, true);
+    expect(
+        wm.frameRectForWindow(entry), const Rect.fromLTWH(130, 30, 540, 440));
+    await wm.requestMaximized(entry.id, false);
+    expect(wm.frameRectForWindow(entry), floating);
+
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
   for (final protocol in ['xdg', 'xwayland']) {
+    testWidgets('$protocol client owns resize capability across remaps',
+        (tester) async {
+      final calls = <MethodCall>[];
+      final wm = (await mountManager(tester, calls)).currentState!;
+      Future<void> hints(bool allow) => sendEvent(tester,
+          'commit_toplevel_surface', 1, protocol, {'allow_resize': allow});
+
+      await sendEvent(
+          tester, 'map_toplevel_surface', 1, protocol, {'allow_resize': false});
+      final entry = wm.clientWindow(1)!;
+      final info = wm.managedWindowInfo(1)!;
+      expect(entry.allowResize, isFalse);
+      expect(info.value.allowResize, isFalse);
+      await sendEvent(tester, 'commit_toplevel_surface', 1, protocol,
+          {'x': 0, 'y': 0, 'width': 240, 'height': 160});
+      expect(entry.allowResize, isFalse);
+      entry.allowResize = true;
+      expect(entry.allowResize, isFalse);
+      await hints(true);
+      expect(entry.allowResize, isTrue);
+      expect(info.value.allowResize, isTrue);
+      entry.allowResize = false;
+      expect(entry.allowResize, isTrue);
+      expect(info.value.allowResize, isTrue);
+      await hints(false);
+      expect(entry.allowResize, isFalse);
+      expect(info.value.allowResize, isFalse);
+      await sendEvent(tester, 'unmap_toplevel_surface', 1, protocol);
+      await sendEvent(tester, 'map_toplevel_surface', 1, protocol);
+      expect(wm.clientWindow(1)!.allowResize, isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
+    });
+
+    testWidgets(
+        '$protocol fixed clients retain their size and reject interactive resize',
+        (tester) async {
+      final calls = <MethodCall>[];
+      final wm = (await mountManager(tester, calls)).currentState!;
+      final height = protocol == 'xdg' ? 80 : 160;
+      await sendEvent(tester, 'commit_toplevel_surface', 1, protocol, {
+        'x': 0,
+        'y': 0,
+        'width': 240,
+        'height': height,
+        'has_decoration': true,
+        'decoration': protocol == 'xdg' ? 2 : 1,
+        'allow_resize': false,
+      });
+      await sendEvent(tester, 'map_toplevel_surface', 1, protocol);
+      final entry = wm.clientWindow(1)!;
+      expect(entry.allowResize, isFalse);
+      await tester.pumpAndSettle();
+      final frame = wm.frameRectForWindow(entry);
+      expect(frame.height, height + entry.backendContentInsetTop);
+      calls.clear();
+      final pointer = await tester.startGesture(frame.center);
+      await sendEvent(tester, 'interactive_resize', 1, protocol, {'edge': 8});
+      await pointer.moveBy(const Offset(35, 0));
+      await pointer.up();
+      wm.resizeClient(entry, const Size(400, 300), ResizeEdge.right);
+      await tester.pump();
+      expect(entry.backendInteractiveResizeEdge, isNull);
+      expect(
+          calls.where((c) =>
+              c.method == 'resize_window' || c.method == 'set_window_resizing'),
+          isEmpty);
+
+      wm.finishWindowMove(entry, const Offset(695, 220));
+      await tester.pumpAndSettle();
+      final docked = wm.frameRectForWindow(entry);
+      expect(docked.size, frame.size);
+      expect(docked.right, 670);
+      final resize = calls.lastWhere((c) => c.method == 'resize_window');
+      expect(resize.arguments['width'], 240);
+      expect(resize.arguments['height'], height);
+      expect(resize.arguments['x'], 430);
+      expect(resize.arguments['y'], docked.top + entry.backendContentInsetTop);
+      await sendEvent(tester, 'commit_toplevel_surface', 1, protocol,
+          {'allow_resize': true});
+      await tester.pumpAndSettle();
+      expect(
+          wm.frameRectForWindow(entry), const Rect.fromLTWH(400, 30, 270, 440));
+      await tester.pumpWidget(const SizedBox());
+      JdwmBackendSession.shared.dispose();
+    });
+
     testWidgets('$protocol placement waits for the client size',
         (tester) async {
       final calls = <MethodCall>[];

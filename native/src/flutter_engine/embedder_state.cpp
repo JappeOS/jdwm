@@ -634,7 +634,17 @@ FlutterEngine EmbedderState::get_engine() const {
 	return engine;
 }
 
+// Read live constraints on the Wayland thread, including when a delayed
+// buffer fence completes after a newer size-hint change.
+static bool toplevel_allows_resize(size_t view_id) {
+	const auto& views = ZenithServer::instance()->toplevels;
+	const auto it = views.find(view_id);
+	return it == views.end() || it->second->allow_resize();
+}
+
 void EmbedderState::commit_surface(const SurfaceCommitMessage& message) {
+	const bool allow_resize = !message.xdg_surface || message.xdg_surface->role != WLR_XDG_SURFACE_ROLE_TOPLEVEL ||
+	                          toplevel_allows_resize(message.view_id);
 	callable_queue.enqueue([=] {
 		EncodableList subsurfaces_below{};
 		for (const SubsurfaceParentState& state: message.subsurfaces_below) {
@@ -742,6 +752,7 @@ void EmbedderState::commit_surface(const SurfaceCommitMessage& message) {
 			auto generic_map = EncodableMap{
 				  {EncodableValue("view_id"), EncodableValue((int64_t) message.view_id)},
 				  {EncodableValue("protocol"), EncodableValue("xdg")},
+				  {EncodableValue("allow_resize"), EncodableValue(allow_resize)},
 				  {EncodableValue("x"), EncodableValue(message.xdg_surface->x)},
 				  {EncodableValue("y"), EncodableValue(message.xdg_surface->y)},
 				  {EncodableValue("width"), EncodableValue(message.xdg_surface->width)},
@@ -772,16 +783,19 @@ void EmbedderState::commit_surface(const SurfaceCommitMessage& message) {
 }
 
 void EmbedderState::map_xdg_surface(size_t view_id, int role) {
+	const bool allow_resize = role != WLR_XDG_SURFACE_ROLE_TOPLEVEL || toplevel_allows_resize(view_id);
 	callable_queue.enqueue([=] {
 		auto value = std::make_unique<EncodableValue>(EncodableMap{
 			  {EncodableValue("view_id"), EncodableValue((int64_t) view_id)},
 			  {EncodableValue("role"),    EncodableValue((int64_t) role)},
+			  {EncodableValue("allow_resize"), EncodableValue(allow_resize)},
 		});
 		platform_method_channel->InvokeMethod("map_xdg_surface", std::move(value));
 		if (role == WLR_XDG_SURFACE_ROLE_TOPLEVEL) {
 			auto generic_value = std::make_unique<EncodableValue>(EncodableMap{
 				  {EncodableValue("view_id"), EncodableValue((int64_t) view_id)},
 				  {EncodableValue("protocol"), EncodableValue("xdg")},
+				  {EncodableValue("allow_resize"), EncodableValue(allow_resize)},
 			});
 			platform_method_channel->InvokeMethod("map_toplevel_surface", std::move(generic_value));
 		}
@@ -806,10 +820,12 @@ void EmbedderState::unmap_xdg_surface(size_t view_id, int role) {
 }
 
 void EmbedderState::map_toplevel_surface(size_t view_id, const std::string& protocol) {
+	const bool allow_resize = toplevel_allows_resize(view_id);
 	callable_queue.enqueue([=] {
 		auto generic_value = std::make_unique<EncodableValue>(EncodableMap{
 			  {EncodableValue("view_id"), EncodableValue((int64_t) view_id)},
 			  {EncodableValue("protocol"), EncodableValue(protocol)},
+			  {EncodableValue("allow_resize"), EncodableValue(allow_resize)},
 		});
 		platform_method_channel->InvokeMethod("map_toplevel_surface", std::move(generic_value));
 	});
@@ -834,10 +850,12 @@ void EmbedderState::commit_toplevel_surface(size_t view_id,
                                             std::optional<ToplevelDecoration> decoration,
                                             std::optional<std::string> title,
                                             std::optional<std::string> app_id) {
+	const bool allow_resize = toplevel_allows_resize(view_id);
 	callable_queue.enqueue([=] {
 		auto generic_map = EncodableMap{
 			  {EncodableValue("view_id"), EncodableValue((int64_t) view_id)},
 			  {EncodableValue("protocol"), EncodableValue(protocol)},
+			  {EncodableValue("allow_resize"), EncodableValue(allow_resize)},
 			  {EncodableValue("x"), EncodableValue((int64_t) x)},
 			  {EncodableValue("y"), EncodableValue((int64_t) y)},
 			  {EncodableValue("width"), EncodableValue((int64_t) width)},

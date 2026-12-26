@@ -44,6 +44,8 @@ struct ZenithXdgToplevel : public ZenithToplevel {
 
 	bool visible() const override;
 
+	bool allow_resize() const override;
+
 	bool maximized() const override;
 
 	bool fullscreen() const override { return xdg_toplevel->requested.fullscreen; }

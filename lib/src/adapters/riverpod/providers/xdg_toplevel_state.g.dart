@@ -144,7 +144,7 @@ final class XdgToplevelStatesProvider
   }
 }
 
-String _$xdgToplevelStatesHash() => r'ef6a77111b62e08dd543e02bb52d8da202254e9c';
+String _$xdgToplevelStatesHash() => r'54e1b0988a66dee52ecde4191609fd3063c45779';
 
 final class XdgToplevelStatesFamily extends $Family
     with

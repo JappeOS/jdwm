@@ -26,6 +26,20 @@ low-level surface widgets and FFI placeholder are no longer part of the shell AP
 - Wrap part of a shell-owned window's content in
   `WindowDragRegion(child: ...)` to move the window from that area. This works
   with `usesToolbar: false` and supports the same edge docking as the title bar.
+- Use `allowResize: false` on a shell-owned window or change
+  `entry.allowResize` later. Content-sized windows always disable resizing.
+  JDWM blocks interactive resizing and snaps the existing frame to the edge
+  or corner. A top-edge drop snaps to the top. Explicit maximize and fullscreen
+  still work. Native clients can still submit their own size changes.
+- JDWM reads XDG size constraints and XWayland `WM_NORMAL_HINTS` at map
+  time and tracks changes. Matching positive minimum and maximum dimensions
+  on both axes mark the window as fixed-size. Missing limits or a single
+  fixed axis leave resizing enabled. For native windows, `WindowEntry.allowResize`
+  and `ManagedWindowInfo.allowResize` reflect the client's constraints.
+- Set `allowMinimize: false` or `allowMaximize: false` on a shell-owned
+  `WindowEntry` to hide the corresponding control and ignore requests for that
+  action. Both default to true. Resizing, docking and fullscreen are independent.
+  Native clients always keep both actions enabled in JDWM.
 - Shell-owned windows close immediately by default. Set
   `WindowEntry.onCloseRequested` to a callback returning `bool` or `Future<bool>`
   to confirm closure. Return `true` to close or `false` to cancel. The headerbar

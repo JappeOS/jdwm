@@ -69,7 +69,8 @@ class _WindowGeometry {
         (localPosition.dy <= 50 && right)) {
       dock = WindowDock.topRight;
     } else if (localPosition.dy <= thickness / 2) {
-      return true;
+      if (entry.allowResize) return true;
+      dock = WindowDock.top;
     } else if (left) {
       dock = WindowDock.left;
     } else if (right) {
@@ -396,6 +397,10 @@ class _WindowGeometry {
       return usable;
     }
 
+    if (!entry.allowResize && entry.windowDock != WindowDock.normal) {
+      return _fixedDockRect(entry, usable);
+    }
+
     switch (entry.windowDock) {
       case WindowDock.topLeft:
         return Rect.fromLTWH(
@@ -426,13 +431,56 @@ class _WindowGeometry {
           usable.height / 2,
         );
       case WindowDock.normal:
-        return Rect.fromLTWH(
-          entry.windowRect.left,
-          math.max(usable.top, entry.windowRect.top),
-          math.max(entry.minSize.width, entry.windowRect.width),
-          math.max(entry.minSize.height, entry.windowRect.height),
-        );
+        return Offset(entry.windowRect.left,
+                math.max(usable.top, entry.windowRect.top)) &
+            _floatingSize(entry);
     }
+  }
+
+  Size _floatingSize(WindowEntry entry) {
+    final size = entry.windowRect.size;
+
+    // A native client can commit a smaller buffer than our drag minimum.
+    if (entry.backendViewId != null && !entry.allowResize) return size;
+
+    return Size(
+      math.max(entry.minSize.width, size.width),
+      math.max(entry.minSize.height, size.height),
+    );
+  }
+
+  // Snap only the requested axes. Keep the free axis at the drop position,
+  // clamped so the whole frame stays accessible inside the work area.
+  Rect _fixedDockRect(WindowEntry entry, Rect usable) {
+    final rect = entry.windowRect;
+
+    // Floating backend bounds describe the client, docked bounds the frame.
+    final inset = entry.backendViewId != null && entry.usesToolbar
+        ? entry.backendContentInsetTop
+        : 0.0;
+
+    final size = _floatingSize(entry);
+    final width = size.width;
+    final height = size.height + inset;
+    final left = usable.left;
+    final top = usable.top;
+    final right = math.max(left, usable.right - width);
+    final bottom = math.max(top, usable.bottom - height);
+    final x = rect.left.clamp(left, right).toDouble();
+    final y = rect.top.clamp(top, bottom).toDouble();
+    final origin = switch (entry.windowDock) {
+      WindowDock.topLeft => Offset(left, top),
+      WindowDock.top => Offset(x, top),
+      WindowDock.topRight => Offset(right, top),
+      WindowDock.left => Offset(left, y),
+      WindowDock.right => Offset(right, y),
+      WindowDock.bottomLeft => Offset(left, bottom),
+      WindowDock.bottom => Offset(x, bottom),
+      WindowDock.bottomRight => Offset(right, bottom),
+      WindowDock.normal => rect.topLeft,
+    };
+
+    return origin & Size(width, height);
   }
 
   MonitorConfig _preferredPrimaryMonitor(List<MonitorConfig> monitors) {
@@ -584,13 +632,9 @@ class _WindowGeometry {
 
   Rect _clientRect(WindowEntry entry, Rect frame, {required bool toolbar}) {
     final inset = toolbar ? entry.backendContentInsetTop : 0.0;
-    return Rect.fromLTWH(
-        frame.left,
-        frame.top + inset,
-        frame.width,
-        inset == 0
-            ? frame.height
-            : math.max(entry.minSize.height, frame.height - inset));
+    final minHeight = entry.allowResize ? entry.minSize.height : 1.0;
+    return Rect.fromLTWH(frame.left, frame.top + inset, frame.width,
+        inset == 0 ? frame.height : math.max(minHeight, frame.height - inset));
   }
 
   void resizeClient(WindowEntry entry, Size size, ResizeEdge edge) {

@@ -314,7 +314,7 @@ void set_window_resizing(ZenithServer* server,
 
 	server->callable_queue.enqueue([server, view_id, resizing] {
 		auto it = server->xdg_toplevels.find(view_id);
-		if (it != server->xdg_toplevels.end()) {
+		if (it != server->xdg_toplevels.end() && (!resizing || it->second->allow_resize())) {
 			it->second->resize_state.set_resizing(resizing);
 		}
 	});

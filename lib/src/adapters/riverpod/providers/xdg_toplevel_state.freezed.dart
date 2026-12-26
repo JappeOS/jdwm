@@ -17,6 +17,7 @@ mixin _$XdgToplevelState {
   bool get visible;
   bool get maximized;
   bool get fullscreen;
+  bool get allowResize;
   Object get interactiveMoveRequested;
   ResizeEdgeObject get interactiveResizeRequested;
   ToplevelDecoration get decoration;
@@ -41,6 +42,8 @@ mixin _$XdgToplevelState {
                 other.maximized == maximized) &&
             (identical(other.fullscreen, fullscreen) ||
                 other.fullscreen == fullscreen) &&
+            (identical(other.allowResize, allowResize) ||
+                other.allowResize == allowResize) &&
             const DeepCollectionEquality().equals(
                 other.interactiveMoveRequested, interactiveMoveRequested) &&
             (identical(other.interactiveResizeRequested,
@@ -59,6 +62,7 @@ mixin _$XdgToplevelState {
       visible,
       maximized,
       fullscreen,
+      allowResize,
       const DeepCollectionEquality().hash(interactiveMoveRequested),
       interactiveResizeRequested,
       decoration,
@@ -67,7 +71,7 @@ mixin _$XdgToplevelState {
 
   @override
   String toString() {
-    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
+    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, allowResize: $allowResize, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
   }
 }
 
@@ -81,6 +85,7 @@ abstract mixin class $XdgToplevelStateCopyWith<$Res> {
       {bool visible,
       bool maximized,
       bool fullscreen,
+      bool allowResize,
       Object interactiveMoveRequested,
       ResizeEdgeObject interactiveResizeRequested,
       ToplevelDecoration decoration,
@@ -104,6 +109,7 @@ class _$XdgToplevelStateCopyWithImpl<$Res>
     Object? visible = null,
     Object? maximized = null,
     Object? fullscreen = null,
+    Object? allowResize = null,
     Object? interactiveMoveRequested = null,
     Object? interactiveResizeRequested = null,
     Object? decoration = null,
@@ -122,6 +128,10 @@ class _$XdgToplevelStateCopyWithImpl<$Res>
       fullscreen: null == fullscreen
           ? _self.fullscreen
           : fullscreen // ignore: cast_nullable_to_non_nullable
+              as bool,
+      allowResize: null == allowResize
+          ? _self.allowResize
+          : allowResize // ignore: cast_nullable_to_non_nullable
               as bool,
       interactiveMoveRequested: null == interactiveMoveRequested
           ? _self.interactiveMoveRequested
@@ -243,6 +253,7 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             bool visible,
             bool maximized,
             bool fullscreen,
+            bool allowResize,
             Object interactiveMoveRequested,
             ResizeEdgeObject interactiveResizeRequested,
             ToplevelDecoration decoration,
@@ -258,6 +269,7 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             _that.visible,
             _that.maximized,
             _that.fullscreen,
+            _that.allowResize,
             _that.interactiveMoveRequested,
             _that.interactiveResizeRequested,
             _that.decoration,
@@ -287,6 +299,7 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             bool visible,
             bool maximized,
             bool fullscreen,
+            bool allowResize,
             Object interactiveMoveRequested,
             ResizeEdgeObject interactiveResizeRequested,
             ToplevelDecoration decoration,
@@ -301,6 +314,7 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             _that.visible,
             _that.maximized,
             _that.fullscreen,
+            _that.allowResize,
             _that.interactiveMoveRequested,
             _that.interactiveResizeRequested,
             _that.decoration,
@@ -329,6 +343,7 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             bool visible,
             bool maximized,
             bool fullscreen,
+            bool allowResize,
             Object interactiveMoveRequested,
             ResizeEdgeObject interactiveResizeRequested,
             ToplevelDecoration decoration,
@@ -343,6 +358,7 @@ extension XdgToplevelStatePatterns on XdgToplevelState {
             _that.visible,
             _that.maximized,
             _that.fullscreen,
+            _that.allowResize,
             _that.interactiveMoveRequested,
             _that.interactiveResizeRequested,
             _that.decoration,
@@ -361,6 +377,7 @@ class _XdgToplevelState implements XdgToplevelState {
       {required this.visible,
       required this.maximized,
       this.fullscreen = false,
+      this.allowResize = true,
       required this.interactiveMoveRequested,
       required this.interactiveResizeRequested,
       required this.decoration,
@@ -374,6 +391,9 @@ class _XdgToplevelState implements XdgToplevelState {
   @override
   @JsonKey()
   final bool fullscreen;
+  @override
+  @JsonKey()
+  final bool allowResize;
   @override
   final Object interactiveMoveRequested;
   @override
@@ -403,6 +423,8 @@ class _XdgToplevelState implements XdgToplevelState {
                 other.maximized == maximized) &&
             (identical(other.fullscreen, fullscreen) ||
                 other.fullscreen == fullscreen) &&
+            (identical(other.allowResize, allowResize) ||
+                other.allowResize == allowResize) &&
             const DeepCollectionEquality().equals(
                 other.interactiveMoveRequested, interactiveMoveRequested) &&
             (identical(other.interactiveResizeRequested,
@@ -421,6 +443,7 @@ class _XdgToplevelState implements XdgToplevelState {
       visible,
       maximized,
       fullscreen,
+      allowResize,
       const DeepCollectionEquality().hash(interactiveMoveRequested),
       interactiveResizeRequested,
       decoration,
@@ -429,7 +452,7 @@ class _XdgToplevelState implements XdgToplevelState {
 
   @override
   String toString() {
-    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
+    return 'XdgToplevelState(visible: $visible, maximized: $maximized, fullscreen: $fullscreen, allowResize: $allowResize, interactiveMoveRequested: $interactiveMoveRequested, interactiveResizeRequested: $interactiveResizeRequested, decoration: $decoration, title: $title, appId: $appId)';
   }
 }
 
@@ -445,6 +468,7 @@ abstract mixin class _$XdgToplevelStateCopyWith<$Res>
       {bool visible,
       bool maximized,
       bool fullscreen,
+      bool allowResize,
       Object interactiveMoveRequested,
       ResizeEdgeObject interactiveResizeRequested,
       ToplevelDecoration decoration,
@@ -468,6 +492,7 @@ class __$XdgToplevelStateCopyWithImpl<$Res>
     Object? visible = null,
     Object? maximized = null,
     Object? fullscreen = null,
+    Object? allowResize = null,
     Object? interactiveMoveRequested = null,
     Object? interactiveResizeRequested = null,
     Object? decoration = null,
@@ -486,6 +511,10 @@ class __$XdgToplevelStateCopyWithImpl<$Res>
       fullscreen: null == fullscreen
           ? _self.fullscreen
           : fullscreen // ignore: cast_nullable_to_non_nullable
+              as bool,
+      allowResize: null == allowResize
+          ? _self.allowResize
+          : allowResize // ignore: cast_nullable_to_non_nullable
               as bool,
       interactiveMoveRequested: null == interactiveMoveRequested
           ? _self.interactiveMoveRequested

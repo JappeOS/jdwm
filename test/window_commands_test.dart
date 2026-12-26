@@ -62,6 +62,59 @@ void main() {
     JdwmBackendSession.shared.dispose();
   });
 
+  testWidgets('local minimize and maximize permissions are independent',
+      (tester) async {
+    final manager = (await mountManager(tester, [])).currentState!;
+    for (final (minimize, maximize) in [
+      (false, false),
+      (false, true),
+      (true, false),
+    ]) {
+      final entry = WindowEntry(
+        icon: const AssetImage('unused'),
+        content: const SizedBox.expand(),
+        allowMinimize: minimize,
+        allowMaximize: maximize,
+      );
+      manager.pushWindow(entry);
+      await tester.pumpAndSettle();
+      final header =
+          tester.widget<shadcn.HeaderBar>(find.byType(shadcn.HeaderBar));
+      expect(header.isMinimizable, minimize);
+      expect(find.byIcon(Icons.minimize_rounded),
+          minimize ? findsOneWidget : findsNothing);
+      expect(header.isMaximizable, maximize);
+      expect(find.byIcon(Icons.crop_square_rounded),
+          maximize ? findsOneWidget : findsNothing);
+
+      final initial = entry.windowRect;
+      await manager.requestMaximized(entry.id, true);
+      expect(entry.maximized, maximize);
+      expect(entry.restoreRectAfterMaximize, maximize ? initial : null);
+      await manager.requestMaximized(entry.id, false);
+      manager.finishWindowMove(entry, const Offset(400, 5));
+      expect(entry.maximized, maximize);
+      await manager.requestMaximized(entry.id, false);
+      if (!maximize) {
+        entry.toggleMaximize();
+        expect(entry.maximized, isFalse);
+        expect(entry.restoreRectAfterMaximize, isNull);
+      }
+
+      await manager.requestMinimize(entry.id);
+      expect(entry.minimized, minimize);
+      if (!minimize) {
+        entry.minimized = true;
+        expect(entry.minimized, isFalse);
+        expect(manager.activeWindowId.value, entry.id);
+      }
+      await manager.requestClose(entry.id);
+      await tester.pumpAndSettle();
+    }
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
   testWidgets('local close shares the headerbar decision and allows retry',
       (tester) async {
     final calls = <MethodCall>[];

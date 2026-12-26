@@ -178,6 +178,7 @@ class WindowEvent {
   final bool? visible;
   final bool? maximized;
   final bool? fullscreen;
+  final bool? allowResize;
 
   factory WindowEvent.decode(EventFields fields) {
     final method = fields.method;
@@ -229,6 +230,9 @@ class WindowEvent {
       maximized: kind == WindowEventKind.state
           ? fields.field<bool>('maximized')
           : null,
+      allowResize: fields.data.containsKey('allow_resize')
+          ? fields.field<bool>('allow_resize')
+          : null,
       fullscreen: fields.data.containsKey('fullscreen')
           ? fields.field<bool>('fullscreen')
           : null,
@@ -248,5 +252,6 @@ class WindowEvent {
     required this.visible,
     required this.maximized,
     required this.fullscreen,
+    required this.allowResize,
   });
 }

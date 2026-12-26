@@ -52,10 +52,14 @@ void main() {
         tester, 'map_toplevel_surface', {'view_id': 3, 'protocol': 'xwayland'});
     await deliver(tester, 'set_toplevel_title',
         {'view_id': 1, 'title': 'Updated while detached'});
+    await deliver(tester, 'commit_toplevel_surface',
+        {'view_id': 1, 'protocol': 'xdg', 'allow_resize': false});
     final second = await mount();
     expect(second.getAllWindows().map((entry) => entry.backendViewId), [1, 3]);
     expect(second.getAllWindows().first, same(retained));
     expect(retained.title, 'Updated while detached');
+    expect(retained.allowResize, isFalse);
+    expect(second.managedWindowInfo(1)!.value.allowResize, isFalse);
     expect(second.activeWindowId.value, isNull);
     expect(
         calls.where((call) => call.method == 'startup_complete'), hasLength(1));
@@ -98,6 +102,13 @@ void main() {
           'visible': true,
           'maximized': false,
           'fullscreen': 1
+        }),
+        invalid);
+    await expectLater(
+        deliver(tester, 'map_toplevel_surface', {
+          'view_id': 1,
+          'protocol': 'xwayland',
+          'allow_resize': 1,
         }),
         invalid);
     expect(api.isXwaylandView(1), isFalse);

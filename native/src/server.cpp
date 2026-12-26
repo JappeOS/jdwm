@@ -143,7 +143,7 @@ static void zenith_configure_gl_context_serialization(wlr_renderer* renderer) {
 		wlr_log(WLR_INFO, "zenith: serializing EGL/GLES context access (ZENITH_SERIALIZE_GL_CONTEXTS)");
 		return;
 	}
-	
+
 	if (zenith::config::flag_enabled("ZENITH_DISABLE_GL_CONTEXT_SERIALIZATION")) {
 		zenith::egl::set_gl_context_serialization_enabled(false);
 		wlr_log(
@@ -470,6 +470,9 @@ void ZenithServer::initialize() {
 		wlr_log(WLR_ERROR, "Could not create wlroots Xwayland");
 		throw std::runtime_error("compositor initialization failed");
 	}
+
+	ZenithXwaylandToplevel::watch_size_hints(xwayland);
+
 	wlr_xwayland_set_seat(xwayland, seat);
 
 	text_input_manager = wlr_text_input_manager_v3_create(display);

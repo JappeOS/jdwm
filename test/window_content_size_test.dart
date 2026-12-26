@@ -137,7 +137,8 @@ void main() {
     expect(entry.windowRect.size, entry.minSize);
     entry.windowDock = WindowDock.left;
     await tester.pumpAndSettle();
-    expect(tester.getSize(body), const Size(380, 560));
+    expect(tester.getSize(body), entry.minSize);
+    expect(tester.getTopLeft(body), const Offset(20, 20));
     entry.fullscreen = true;
     await tester.pumpAndSettle();
     expect(tester.getSize(body), const Size(800, 600));

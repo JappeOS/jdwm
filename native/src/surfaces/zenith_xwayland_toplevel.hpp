@@ -7,6 +7,7 @@
 
 extern "C" {
 #include <wlr/types/wlr_xdg_shell.h>
+struct wlr_xwayland;
 struct wlr_xwayland_surface;
 }
 
@@ -44,6 +45,7 @@ struct ZenithXwaylandToplevel : public ZenithToplevel {
 	wl_listener unmap{};
 	wl_listener commit{};
 
+	static void watch_size_hints(wlr_xwayland* xwayland);
 	bool ensure_registered();
 	bool managed() const;
 	void attach_surface_listeners();
@@ -57,6 +59,7 @@ struct ZenithXwaylandToplevel : public ZenithToplevel {
 	void request_close() const override;
 	void set_visible(bool value) override;
 	bool visible() const override;
+	bool allow_resize() const override;
 	bool maximized() const override;
 	bool fullscreen() const override;
 	std::optional<ToplevelDecoration> decoration() const override;
