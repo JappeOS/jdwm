@@ -12,6 +12,11 @@ class WindowEntry extends ChangeNotifier {
   final Size minSize;
   final bool allowResize;
 
+  /// Fits a floating shell-owned window to its content and toolbar, up to the
+  /// monitor's usable size. Disables manual resizing. Managed layouts such as
+  /// maximized and fullscreen temporarily override content sizing.
+  final bool sizeToContent;
+
   /// Called before a shell-owned window closes. Return true to close it or
   /// false to keep it open. Native clients handle their own close requests.
   FutureOr<bool> Function()? onCloseRequested;
@@ -32,8 +37,11 @@ class WindowEntry extends ChangeNotifier {
     WindowChromeMode? chromeMode,
     Size initialSize = const Size(600, 480),
     this.minSize = const Size.square(100),
-    this.allowResize = true,
-  })  : id = WindowEntryId(),
+    bool allowResize = true,
+    bool sizeToContent = false,
+  })  : sizeToContent = backendViewId == null && sizeToContent,
+        allowResize = allowResize && (backendViewId != null || !sizeToContent),
+        id = WindowEntryId(),
         _title = title,
         _presentation = _WindowPresentation(content, icon),
         _chromeMode = chromeMode ??

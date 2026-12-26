@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart' as provider_pkg hide Consumer;
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -12,6 +13,7 @@ import 'package:jdwm/src/util/rect_overflow_box.dart';
 import 'package:jdwm/src/ui/common/window_backdrop.dart';
 import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 
+import 'ui/common/content_sized_window.dart';
 import 'ui/common/window_capture.dart';
 import 'ui/common/window_motion.dart';
 import 'ui/common/window_shadow.dart';
@@ -19,16 +21,52 @@ import 'window_manager.dart';
 import 'window_entry.dart';
 import 'window_resize_gesture_detector.dart';
 
+/// Makes the child's bounds a drag handle for its enclosing window.
+///
+/// Works with or without a toolbar. Taps still reach interactive children.
+/// Place the region outside scrollable areas that need their own drag gestures.
+class WindowDragRegion extends StatelessWidget {
+  final Widget child;
+  final HitTestBehavior behavior;
+
+  const WindowDragRegion({
+    super.key,
+    required this.child,
+    this.behavior = HitTestBehavior.opaque,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final callbacks = TitlebarDragCallbacks.of(context);
+    if (callbacks == null) return child;
+
+    return Listener(
+      // A cancelled pan can still deliver onPanEnd. Don't dock on cancellation.
+      onPointerCancel: (_) => callbacks.onDragCancel(),
+      child: GestureDetector(
+        behavior: behavior,
+        dragStartBehavior: DragStartBehavior.down,
+        onPanDown: callbacks.onDragStart,
+        onPanUpdate: callbacks.onDrag,
+        onPanEnd: callbacks.onDragEnd,
+        child: child,
+      ),
+    );
+  }
+}
+
 class TitlebarDragCallbacks extends InheritedWidget {
   final void Function(DragDownDetails) onDragStart;
   final void Function(DragUpdateDetails) onDrag;
   final void Function(DragEndDetails) onDragEnd;
+  final VoidCallback onDragCancel;
 
   const TitlebarDragCallbacks({
     super.key,
     required this.onDragStart,
     required this.onDrag,
     required this.onDragEnd,
+    required this.onDragCancel,
     required super.child,
   });
 
@@ -37,7 +75,11 @@ class TitlebarDragCallbacks extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(TitlebarDragCallbacks oldWidget) => true;
+  bool updateShouldNotify(TitlebarDragCallbacks oldWidget) =>
+      onDragStart != oldWidget.onDragStart ||
+      onDrag != oldWidget.onDrag ||
+      onDragEnd != oldWidget.onDragEnd ||
+      onDragCancel != oldWidget.onDragCancel;
 }
 
 class Window extends StatefulWidget {
@@ -187,6 +229,13 @@ class _WindowState extends State<Window> {
           key: entry.repaintBoundaryKey,
           child: isDecorated ? ClipRect(child: viewport) : viewport,
         );
+        final toolbar = Visibility(
+          visible: entry.usesToolbar,
+          child: KeyedSubtree(
+            key: _toolbarMeasureKey,
+            child: entry.toolbar ?? const SizedBox.shrink(),
+          ),
+        );
         final body = Listener(
           onPointerDown: (_) {
             final manager = WindowManager.of(context);
@@ -200,34 +249,35 @@ class _WindowState extends State<Window> {
               isFocused: manager?.activeWindowId.value == entry.id,
               child: child!,
             ),
-            child: Column(
-              children: [
-                Visibility(
-                  visible: entry.usesToolbar,
-                  child: KeyedSubtree(
-                    key: _toolbarMeasureKey,
-                    child: TitlebarDragCallbacks(
-                      onDragStart: _onTitlebarDragStart,
-                      onDrag: _onTitlebarDrag,
-                      onDragEnd: _onTitlebarDragEnd,
-                      child: entry.toolbar ?? const SizedBox.shrink(),
-                    ),
+            child: entry.sizeToContent
+                ? ContentSizedWindow(
+                    entry: entry, toolbar: toolbar, content: content)
+                : Column(
+                    children: [
+                      toolbar,
+                      if (isBackendDecorated)
+                        content
+                      else
+                        Expanded(child: content),
+                    ],
                   ),
-                ),
-                if (isBackendDecorated) content else Expanded(child: content),
-              ],
-            ),
           ),
         );
 
-        final windowContentChild = WindowContentBoundary(
-          key: _frameKey,
-          child: isBackendWindow
-              ? body
-              : Focus(
-                  focusNode: manager?.localFocusNode(entry.id),
-                  child: body,
-                ),
+        final windowContentChild = TitlebarDragCallbacks(
+          onDragStart: _onTitlebarDragStart,
+          onDrag: _onTitlebarDrag,
+          onDragEnd: _onTitlebarDragEnd,
+          onDragCancel: _cancelWindowDrag,
+          child: WindowContentBoundary(
+            key: _frameKey,
+            child: isBackendWindow
+                ? body
+                : Focus(
+                    focusNode: manager?.localFocusNode(entry.id),
+                    child: body,
+                  ),
+          ),
         );
 
         if (isBackendDecorated && entry.usesToolbar) {
@@ -253,19 +303,23 @@ class _WindowState extends State<Window> {
           ),
         );
 
-        final contentPositioned = isBackendDecorated
-            ? Positioned(
-                left: alignedWindowRect.left,
-                top: alignedWindowRect.top,
-                child: SizedBox(
-                  width: alignedWindowRect.width,
+        final fitContent = entry.sizeToContent && !docked;
+        final contentPositioned = Positioned(
+          left: alignedWindowRect.left,
+          top: alignedWindowRect.top,
+          width: fitContent ? null : alignedWindowRect.width,
+          height: fitContent || isBackendDecorated
+              ? null
+              : alignedWindowRect.height,
+          child: entry.sizeToContent
+              ? ConstrainedBox(
+                  constraints: fitContent
+                      ? _contentConstraints(context, entry, manager)
+                      : const BoxConstraints(),
                   child: windowContentChild,
-                ),
-              )
-            : Positioned.fromRect(
-                rect: alignedWindowRect,
-                child: windowContentChild,
-              );
+                )
+              : windowContentChild,
+        );
 
         final handleBaseRect =
             manager?.frameRectForWindow(entry) ?? alignedWindowRect;
@@ -304,6 +358,20 @@ class _WindowState extends State<Window> {
           ),
         );
       },
+    );
+  }
+
+  BoxConstraints _contentConstraints(
+      BuildContext context, WindowEntry entry, WindowManagerState? manager) {
+    final monitor = manager?.getMonitorById(entry.monitorId ?? '');
+    final view = View.of(context);
+    final limit =
+        monitor?.usableSize ?? view.physicalSize / view.devicePixelRatio;
+    return BoxConstraints(
+      minWidth: entry.minSize.width,
+      minHeight: entry.minSize.height,
+      maxWidth: max(entry.minSize.width, limit.width.floorToDouble()),
+      maxHeight: max(entry.minSize.height, limit.height.floorToDouble()),
     );
   }
 
@@ -383,6 +451,7 @@ class _WindowState extends State<Window> {
 
   void _onTitlebarDragStart(DragDownDetails details) {
     _dragOrigin = null;
+    _lastDragGlobalPosition = null;
     final manager = WindowManager.of(context);
     manager?.requestFocus(widget.entry);
   }
@@ -401,14 +470,17 @@ class _WindowState extends State<Window> {
   void _onTitlebarDragEnd(DragEndDetails details) {
     _dragOrigin = null;
     final pos = _lastDragGlobalPosition;
-    if (pos == null) {
-      return;
+    _lastDragGlobalPosition = null;
+    if (pos != null) {
+      WindowManager.of(context)?.finishWindowMove(widget.entry, pos);
     }
-    _finalizeWindowDrag(pos);
   }
 
-  void _finalizeWindowDrag(Offset globalPosition) {
-    WindowManager.of(context)?.finishWindowMove(widget.entry, globalPosition);
+  void _cancelWindowDrag() {
+    if (_lastDragGlobalPosition == null) return;
+    _dragOrigin = null;
+    _lastDragGlobalPosition = null;
+    WindowManager.of(context)?.endClientCursor();
   }
 
   Map<Alignment, GestureDragUpdateCallback> get _resizeListeners => {

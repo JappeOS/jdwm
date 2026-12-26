@@ -10,6 +10,7 @@ export 'src/window_manager.dart'
         WindowVisibilityState,
         ManagedWindowProtocol,
         ManagedWindowInfo;
+export 'src/window.dart' show WindowDragRegion;
 export 'src/window_entry.dart'
     show WindowEntry, WindowEntryId, WindowDock, WindowChromeMode;
 export 'src/window_metadata.dart' show ClientWindowMetadata, ClientIconImage;

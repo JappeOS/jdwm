@@ -15,6 +15,17 @@ low-level surface widgets and FFI placeholder are no longer part of the shell AP
   For a native view ID, look up the current entry with `manager.clientWindow(viewId)`
   and use the same command. A native close request keeps the window registered
   until the client unmaps or is destroyed.
+- Set `sizeToContent: true` on a shell-owned `WindowEntry` to follow changes
+  in content and toolbar size. The floating frame keeps its top-left position
+  and updates `windowRect` after layout. It respects `minSize` and uses the
+  monitor's usable size as the upper bound unless the minimum is larger.
+  Manual resize handles are disabled. Docking, maximizing and fullscreen
+  temporarily override content sizing. Use `MainAxisSize.min` on columns or
+  rows that should wrap their children. Expanding widgets fill the available
+  space.
+- Wrap part of a shell-owned window's content in
+  `WindowDragRegion(child: ...)` to move the window from that area. This works
+  with `usesToolbar: false` and supports the same edge docking as the title bar.
 - Shell-owned windows close immediately by default. Set
   `WindowEntry.onCloseRequested` to a callback returning `bool` or `Future<bool>`
   to confirm closure. Return `true` to close or `false` to cancel. The headerbar

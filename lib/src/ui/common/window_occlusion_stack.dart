@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:jdwm/src/util/flutter_frame_trace.dart';
 import 'package:jdwm/src/util/window_occlusion.dart';
+import 'content_sized_window.dart';
 import 'window_backdrop.dart';
 import 'window_motion.dart';
 
@@ -111,6 +112,7 @@ class RenderWindowOcclusionStack extends RenderStack
       if (result == null &&
           node is! RenderRepaintBoundary &&
           node is! RenderFlex &&
+          node is! RenderContentSizedWindow &&
           node is! RenderDecoratedBox &&
           node is! RenderClipRect &&
           node is! RenderClipRRect &&
