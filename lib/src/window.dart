@@ -244,7 +244,7 @@ class _WindowState extends State<Window> {
           child: ListenableBuilder(
             listenable: manager?.activeWindowId ?? entry,
             builder: (_, child) => _buildContainer(
-              hasBorder: !docked,
+              hasBorder: !entry.fullscreen && !entry.maximized,
               clientSize: clientSize,
               isFocused: manager?.activeWindowId.value == entry.id,
               child: child!,
@@ -424,12 +424,12 @@ class _WindowState extends State<Window> {
 
     // Keep this wrapper stable across decoration, focus and opacity changes.
     Widget backdrop(Widget child, Rect opaque) => WindowBackdrop(
-          sigma: theme.surfaceBlur ?? 0,
-          radius: radius,
-          contentKey: widget.entry.repaintBoundaryKey,
-          opaqueRect: opaque,
-          child: child,
-        );
+      sigma: isFocused ? (theme.surfaceBlur ?? 0) : 0,
+      radius: radius,
+      contentKey: widget.entry.repaintBoundaryKey,
+      opaqueRect: opaque,
+      child: child,
+    );
 
     final viewId = _backendViewId;
     if (viewId == null) {
