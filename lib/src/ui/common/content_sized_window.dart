@@ -101,10 +101,11 @@ class RenderContentSizedWindow extends RenderBox
     (content.parentData! as _WindowParentData).offset = Offset(0, top);
 
     // Updating the model during layout would rebuild the window mid-frame.
-    if (_floating && entry.windowRect.size != size) {
+    if (_floating &&
+        (entry.needsInitialPlacement || entry.windowRect.size != size)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!attached || !_floating) return;
-        entry.windowRect = entry.windowRect.topLeft & size;
+        entry.applyContentSize(size);
       });
     }
   }

@@ -801,6 +801,9 @@ class WindowManagerState extends State<WindowManager> {
       entry.monitorId = targetMonitorId;
     }
     if (entry.backendViewId == null) {
+      final monitor =
+          monitors.where((m) => m.id == entry.monitorId).firstOrNull;
+      if (monitor != null) entry.placeShellWindow(monitor.usableBounds);
       final node = FocusNode();
       _localFocus[entry.id] = node;
       node.addListener(() {

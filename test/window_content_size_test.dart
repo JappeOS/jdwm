@@ -27,6 +27,36 @@ Future<WindowManagerState> mount(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('the first measurement centers the frame including its toolbar',
+      (tester) async {
+    final wm = await mount(tester);
+    var tapped = false;
+    final entry = WindowEntry(
+      icon: const AssetImage('unused'),
+      sizeToContent: true,
+      content: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => tapped = true,
+        child: const SizedBox(width: 260, height: 140),
+      ),
+    );
+    entry.toolbar = const SizedBox(height: 40);
+    wm.pushWindow(entry);
+    await tester.pump();
+    expect(tester.getTopLeft(find.byKey(entry.repaintBoundaryKey)),
+        const Offset(270, 250));
+    await tester.tapAt(const Offset(280, 260));
+    expect(tapped, isTrue);
+    await tester.pumpAndSettle();
+    expect(entry.windowRect, const Rect.fromLTWH(270, 210, 260, 180));
+    expect(tester.getTopLeft(find.byKey(entry.repaintBoundaryKey)),
+        const Offset(270, 250));
+
+    entry.toolbar = const SizedBox(height: 60);
+    await tester.pumpAndSettle();
+    expect(entry.windowRect, const Rect.fromLTWH(270, 210, 260, 200));
+  });
+
   testWidgets(
       'a floating window tracks its content and toolbar at a fixed origin',
       (tester) async {

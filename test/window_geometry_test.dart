@@ -12,6 +12,50 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 import 'window_activation_test.dart' show mountManager, sendEvent;
 
 void main() {
+  testWidgets('shell windows center independently on the selected usable area',
+      (tester) async {
+    final key = GlobalKey<WindowManagerState>();
+    await tester.pumpWidget(shadcn.Theme(
+      data: const shadcn.ThemeData(),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: WindowManager(
+          key: key,
+          enableZenithBackend: false,
+          monitors: const [
+            MonitorConfig(id: 'left', bounds: Rect.fromLTWH(0, 0, 300, 600)),
+            MonitorConfig(
+              id: 'right',
+              isPrimary: true,
+              bounds: Rect.fromLTWH(300, 40, 500, 500),
+              margin: EdgeInsets.fromLTRB(20, 40, 0, 20),
+            ),
+          ],
+        ),
+      ),
+    ));
+    final wm = key.currentState!;
+    WindowEntry window() => WindowEntry(
+          icon: const AssetImage('unused'),
+          usesToolbar: false,
+          initialSize: const Size(200, 80),
+          content: const SizedBox.expand(),
+        );
+    final first = window();
+    final second = window();
+    final left = window();
+    wm.pushWindow(first);
+    wm.pushWindow(second);
+    wm.pushWindow(left, monitorId: 'left');
+    await tester.pumpAndSettle();
+    for (final entry in [first, second]) {
+      expect(entry.windowRect, const Rect.fromLTWH(460, 250, 200, 100));
+      expect(tester.getRect(find.byKey(entry.repaintBoundaryKey)),
+          entry.windowRect);
+    }
+    expect(left.windowRect, const Rect.fromLTWH(50, 250, 200, 100));
+  });
+
   test('the shell controls resizing only for its own manually sized windows',
       () {
     WindowEntry window({int? viewId, bool sizeToContent = false}) =>

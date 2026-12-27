@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -33,6 +34,11 @@ class WindowEntry extends ChangeNotifier {
   WindowChromeMode _chromeMode;
   bool _minimized = false;
 
+  // An explicit position, including (0, 0), overrides automatic placement.
+  bool _positioned = false;
+  bool _contentMeasured = false;
+  Rect? _initialUsableBounds;
+
   WindowEntry({
     String title = "",
     required ImageProvider icon,
@@ -60,12 +66,7 @@ class WindowEntry extends ChangeNotifier {
                 ? WindowChromeMode.decorated
                 : WindowChromeMode.borderless) {
     _placement.addListener(notifyListeners);
-    windowRect = Rect.fromLTWH(
-      0,
-      0,
-      initialSize.width,
-      initialSize.height,
-    );
+    _placement.updateRect(Offset.zero & initialSize);
     if (_chromeMode == WindowChromeMode.decorated) {
       toolbar = const DefaultWindowToolbar();
     }
@@ -81,6 +82,9 @@ class WindowEntry extends ChangeNotifier {
   bool get usesToolbar =>
       !fullscreen && _chromeMode == WindowChromeMode.decorated;
   WindowChromeMode get chromeMode => _chromeMode;
+  /// Available until the first measured frame is committed.
+  Rect? get initialUsableBounds => _initialUsableBounds;
+  bool get needsInitialPlacement => backendViewId == null && !_positioned;
   Rect get windowRect => _placement.windowRect;
   Widget? get toolbar => _presentation.toolbar;
   bool get allowResize => _placement.allowResize;
@@ -119,7 +123,38 @@ class WindowEntry extends ChangeNotifier {
     notifyListeners();
   }
 
-  set windowRect(Rect value) => _placement.windowRect = value;
+  set windowRect(Rect value) {
+    _positioned = true;
+    _initialUsableBounds = null;
+    _placement.windowRect = value;
+  }
+
+  /// Centers the floating frame once, after both output and size are known.
+  void placeShellWindow(Rect usable) {
+    if (!needsInitialPlacement || usable.isEmpty) return;
+    if (sizeToContent && !_contentMeasured) {
+      _initialUsableBounds = usable;
+      return;
+    }
+    windowRect = centeredFrame(
+      usable,
+      Size(
+        math.max(windowRect.width, minSize.width),
+        math.max(windowRect.height, minSize.height),
+      ),
+    );
+  }
+
+  /// Later content changes keep the window's current origin.
+  void applyContentSize(Size size) {
+    _contentMeasured = true;
+    final usable = _initialUsableBounds;
+    if (usable != null) {
+      windowRect = centeredFrame(usable, size);
+    } else {
+      _placement.windowRect = windowRect.topLeft & size;
+    }
+  }
 
   set toolbar(Widget? value) {
     if (_presentation.toolbar == value) return;
@@ -135,6 +170,10 @@ class WindowEntry extends ChangeNotifier {
   set maximized(bool value) {
     if (value && !allowMaximize) return;
     _placement.maximized = value;
+  }
+
+  void toggleMaximize() {
+    maximized = !maximized;
   }
 
   set minimized(bool value) {
@@ -182,16 +221,16 @@ class WindowEntry extends ChangeNotifier {
   set backendContentInsetTop(double value) =>
       _placement.backendContentInsetTop = value;
 
+  /// Client commits update the displayed bounds without issuing a new configure.
+  void applyObservedRect(Rect value) {
+    if (_placement.updateRect(value)) notifyListeners();
+  }
+
   void addGeometryListener(VoidCallback listener) =>
       _placement.addListener(listener);
 
   void removeGeometryListener(VoidCallback listener) =>
       _placement.removeListener(listener);
-
-  /// Client commits update the displayed bounds without issuing a new configure.
-  void applyObservedRect(Rect value) {
-    if (_placement.updateRect(value)) notifyListeners();
-  }
 
   @override
   void dispose() {
@@ -199,8 +238,13 @@ class WindowEntry extends ChangeNotifier {
     super.dispose();
   }
 
-  void toggleMaximize() {
-    maximized = !maximized;
+  static Rect centeredFrame(Rect usable, Size size) {
+    final origin = usable.center - size.center(Offset.zero);
+    return Offset(
+          math.max(origin.dx, usable.left).roundToDouble(),
+          math.max(origin.dy, usable.top).roundToDouble(),
+        ) &
+        size;
   }
 }
 

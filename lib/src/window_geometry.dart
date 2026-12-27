@@ -598,7 +598,11 @@ class _WindowGeometry {
       final oldId = window.monitorId;
       final floating = relocate(window.windowRect, oldId);
       window.monitorId = floating.id;
-      window.windowRect = floating.rect;
+      if (window.needsInitialPlacement) {
+        window.placeShellWindow(current[floating.id]!.usableBounds);
+      } else {
+        window.windowRect = floating.rect;
+      }
       if (window.restoreRectAfterFullscreen case final rect?) {
         window.restoreRectAfterFullscreen = relocate(rect, oldId).rect;
       }

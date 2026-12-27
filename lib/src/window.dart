@@ -303,23 +303,26 @@ class _WindowState extends State<Window> {
           ),
         );
 
-        final fitContent = entry.sizeToContent && !docked;
-        final contentPositioned = Positioned(
-          left: alignedWindowRect.left,
-          top: alignedWindowRect.top,
-          width: fitContent ? null : alignedWindowRect.width,
-          height: fitContent || isBackendDecorated
-              ? null
-              : alignedWindowRect.height,
-          child: entry.sizeToContent
-              ? ConstrainedBox(
-                  constraints: fitContent
-                      ? _contentConstraints(context, entry, manager)
-                      : const BoxConstraints(),
+        final contentPositioned = entry.sizeToContent
+            ? Positioned.fill(
+                child: CustomSingleChildLayout(
+                  delegate: _ContentWindowLayout(
+                    origin: alignedWindowRect.topLeft,
+                    initialBounds: docked ? null : entry.initialUsableBounds,
+                    constraints: docked
+                        ? BoxConstraints.tight(alignedWindowRect.size)
+                        : _contentConstraints(context, entry, manager),
+                  ),
                   child: windowContentChild,
-                )
-              : windowContentChild,
-        );
+                ),
+              )
+            : Positioned(
+                left: alignedWindowRect.left,
+                top: alignedWindowRect.top,
+                width: alignedWindowRect.width,
+                height: isBackendDecorated ? null : alignedWindowRect.height,
+                child: windowContentChild,
+              );
 
         final handleBaseRect =
             manager?.frameRectForWindow(entry) ?? alignedWindowRect;
@@ -362,7 +365,10 @@ class _WindowState extends State<Window> {
   }
 
   BoxConstraints _contentConstraints(
-      BuildContext context, WindowEntry entry, WindowManagerState? manager) {
+    BuildContext context,
+    WindowEntry entry,
+    WindowManagerState? manager,
+  ) {
     final monitor = manager?.getMonitorById(entry.monitorId ?? '');
     final view = View.of(context);
     final limit =
@@ -565,4 +571,36 @@ class _WindowState extends State<Window> {
       entry.monitorId = monitor.id;
     }
   }
+}
+
+/// Place the measured child during layout so painting and hit testing use
+/// the same origin before the post-frame geometry update.
+class _ContentWindowLayout extends SingleChildLayoutDelegate {
+  final Offset origin;
+  final Rect? initialBounds;
+  final BoxConstraints constraints;
+
+  const _ContentWindowLayout({
+    required this.origin,
+    required this.initialBounds,
+    required this.constraints,
+  });
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      this.constraints;
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final bounds = initialBounds;
+    return bounds == null
+        ? origin
+        : WindowEntry.centeredFrame(bounds, childSize).topLeft;
+  }
+
+  @override
+  bool shouldRelayout(_ContentWindowLayout oldDelegate) =>
+      origin != oldDelegate.origin ||
+      initialBounds != oldDelegate.initialBounds ||
+      constraints != oldDelegate.constraints;
 }
