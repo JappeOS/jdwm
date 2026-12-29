@@ -48,6 +48,31 @@ class EventFields {
     return rect.isFinite ? rect : invalid('bounds');
   }
 
+  // Older backends only send the largest rectangle. An explicitly empty
+  // region supersedes that fallback, including on metadata-only commits.
+  List<Rect> opaqueRects() {
+    final multiple = data.containsKey('opaque_rects');
+    final key = multiple ? 'opaque_rects' : 'opaque_rect';
+    final raw = data[key];
+    if (!multiple && raw == null) return const [];
+    if (raw is! List ||
+        (multiple
+            ? raw.length > 16 * 4 || raw.length % 4 != 0
+            : raw.length != 4) ||
+        raw.any((v) => v is! num || !v.isFinite)) {
+      invalid(key);
+    }
+    if (raw.isEmpty) return const [];
+    final rects = <Rect>[];
+    for (var i = 0; i < raw.length; i += 4) {
+      final rect = Rect.fromLTRB(raw[i].toDouble(), raw[i + 1].toDouble(),
+          raw[i + 2].toDouble(), raw[i + 3].toDouble());
+      if (rect.width < 0 || rect.height < 0) invalid(key);
+      if (!rect.isEmpty) rects.add(rect);
+    }
+    return List.unmodifiable(rects);
+  }
+
   List<({int id, Offset position})> children(String key) {
     final list = field<List>(key);
     return List.generate(list.length, (index) {
@@ -69,7 +94,7 @@ class SurfaceCommitEvent {
   final Rect source;
   final Size buffer;
   final Rect input;
-  final Rect opaque;
+  final List<Rect> opaqueRects;
   final List<({int id, Offset position})> below, above;
   final ({XdgSurfaceRole role, Rect bounds})? xdg;
   final ({int parent, Offset position})? popup;
@@ -94,19 +119,6 @@ class SurfaceCommitEvent {
     if (inputRect.width < 0 || inputRect.height < 0) {
       surface.invalid('input_region');
     }
-    final raw = surface.data['opaque_rect'];
-    var opaque = Rect.zero;
-    if (raw != null) {
-      if (raw is! List ||
-          raw.length != 4 ||
-          raw.any((v) => v is! num || !v.isFinite)) {
-        surface.invalid('opaque_rect');
-      }
-      opaque = Rect.fromLTRB(raw[0].toDouble(), raw[1].toDouble(),
-          raw[2].toDouble(), raw[3].toDouble());
-      if (opaque.width < 0 || opaque.height < 0) surface.invalid('opaque_rect');
-    }
-
     return SurfaceCommitEvent._(
       id: event.field<int>('view_id'),
       role: surface.enumeration('role', SurfaceRole.values),
@@ -116,7 +128,7 @@ class SurfaceCommitEvent {
       source: source.bounds(),
       buffer: buffer,
       input: inputRect,
-      opaque: opaque,
+      opaqueRects: surface.opaqueRects(),
       below: surface.children('subsurfaces_below'),
       above: surface.children('subsurfaces_above'),
       xdg: xdg == null
@@ -152,7 +164,7 @@ class SurfaceCommitEvent {
     required this.source,
     required this.buffer,
     required this.input,
-    required this.opaque,
+    required this.opaqueRects,
     required this.below,
     required this.above,
     required this.xdg,

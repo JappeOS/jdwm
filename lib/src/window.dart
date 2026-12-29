@@ -306,7 +306,7 @@ class _WindowState extends State<Window> {
         final contentPositioned = entry.sizeToContent
             ? Positioned.fill(
                 child: CustomSingleChildLayout(
-                  delegate: _ContentWindowLayout(
+                  delegate: ContentWindowLayout(
                     origin: alignedWindowRect.topLeft,
                     initialBounds: docked ? null : entry.initialUsableBounds,
                     constraints: docked
@@ -400,57 +400,68 @@ class _WindowState extends State<Window> {
     required Size clientSize,
     required Widget child,
   }) {
-    if (widget.entry.fullscreen) return ClipRect(child: child);
+    final fullscreen = widget.entry.fullscreen;
+    final solid = fullscreen || !isFocused;
 
     // SSD windows always use the same container type, avoiding gesture breaks
     // when toggling docked/maximized states.
     final theme = Theme.of(context);
     final borderRadius = hasBorder ? theme.borderRadiusLg : BorderRadius.zero;
-    final container = WindowShadow.defaults(
-      enabled: hasBorder && isFocused,
-      borderRadius: borderRadius,
-      child: DualBorderOutlinedContainer(
-        key: _mainContainerKey,
-        hasBorder: hasBorder,
-        borderRadius: borderRadius,
-        surfaceBlur: 0,
-        surfaceOpacity: 0,
-        clipBehavior: hasBorder && isFocused ? Clip.antiAlias : Clip.hardEdge,
-        child: child,
-      ),
-    );
+    final shadow = hasBorder && isFocused;
+    final container = fullscreen
+        ? ClipRect(child: child)
+        : WindowShadow.defaults(
+            enabled: shadow,
+            borderRadius: borderRadius,
+            child: DualBorderOutlinedContainer(
+              key: _mainContainerKey,
+              hasBorder: hasBorder,
+              borderRadius: borderRadius,
+              surfaceBlur: 0,
+              surfaceOpacity: 0,
+              clipBehavior:
+                  hasBorder && isFocused ? Clip.antiAlias : Clip.hardEdge,
+              child: child,
+            ),
+          );
 
-    final radius = subtractByBorder(borderRadius, theme.scaling);
-
-    // Keep this wrapper stable across decoration, focus and opacity changes.
-    Widget backdrop(Widget child, Rect opaque) => WindowBackdrop(
-      sigma: isFocused ? (theme.surfaceBlur ?? 0) : 0,
-      radius: radius,
-      contentKey: widget.entry.repaintBoundaryKey,
-      opaqueRect: opaque,
-      child: child,
-    );
+    // Keep the frame and its background in the same render object. Client
+    // opacity is only relevant while the desktop can show through the frame.
+    Widget backdrop(Widget child, [List<Rect> opaque = const []]) =>
+        WindowBackdrop(
+          sigma: solid ? 0 : (theme.surfaceBlur ?? 0),
+          radius: solid
+              ? borderRadius
+              : subtractByBorder(borderRadius, theme.scaling),
+          background: solid ? theme.colorScheme.background : null,
+          // Resize handles are input only. Without a shadow the outside
+          // stroke is the only decoration extending beyond the frame.
+          paintOutset: shadow
+              ? WindowBackdrop.kShadowOutset
+              : (hasBorder ? theme.scaling.ceilToDouble() + 1 : 0),
+          fullscreen: fullscreen,
+          contentKey: widget.entry.repaintBoundaryKey,
+          opaqueRects: opaque,
+          child: child,
+        );
 
     final viewId = _backendViewId;
-    if (viewId == null) {
-      return backdrop(container, Rect.zero);
-    }
+    if (viewId == null) return backdrop(container);
 
     return Consumer(
       child: container,
       builder: (context, ref, child) {
-        final viewport = ref.watch(managedSurfaceRectProvider(viewId));
-        // An old buffer's opaque region is in unscaled client coordinates.
-        if (viewport.size != clientSize) {
-          return backdrop(child!, Rect.zero);
-        }
+        if (solid) return backdrop(child!);
 
-        final surfaceOpaque = ref.watch(
-          surfaceStatesProvider(viewId).select((state) => state.opaqueRect),
+        final viewport = ref.watch(managedSurfaceRectProvider(viewId));
+
+        // A pending resize stretches the last buffer. Its local opaque
+        // rectangles cannot be used directly until the new buffer arrives.
+        if (viewport.size != clientSize) return backdrop(child!);
+        final region = ref.watch(
+          surfaceStatesProvider(viewId).select((state) => state.opaqueRects),
         );
-        final opaque =
-            surfaceOpaque.intersect(viewport).shift(-viewport.topLeft);
-        return backdrop(child!, opaque);
+        return backdrop(child!, cropOpaqueRects(region, viewport));
       },
     );
   }
@@ -571,36 +582,4 @@ class _WindowState extends State<Window> {
       entry.monitorId = monitor.id;
     }
   }
-}
-
-/// Place the measured child during layout so painting and hit testing use
-/// the same origin before the post-frame geometry update.
-class _ContentWindowLayout extends SingleChildLayoutDelegate {
-  final Offset origin;
-  final Rect? initialBounds;
-  final BoxConstraints constraints;
-
-  const _ContentWindowLayout({
-    required this.origin,
-    required this.initialBounds,
-    required this.constraints,
-  });
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      this.constraints;
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final bounds = initialBounds;
-    return bounds == null
-        ? origin
-        : WindowEntry.centeredFrame(bounds, childSize).topLeft;
-  }
-
-  @override
-  bool shouldRelayout(_ContentWindowLayout oldDelegate) =>
-      origin != oldDelegate.origin ||
-      initialBounds != oldDelegate.initialBounds ||
-      constraints != oldDelegate.constraints;
 }

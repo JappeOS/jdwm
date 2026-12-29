@@ -25,9 +25,22 @@ class WindowPaintRegion {
   final Rect bounds;
   List<Rect> rects;
   static const maxRects = 128;
+  int fallbacks = 0;
+
+  void _fallback() {
+    fallbacks++;
+    rects = [bounds];
+  }
 
   void subtract(Rect opaque) {
-    rects = [for (final rect in rects) ...subtractOpaqueRect(rect, opaque)];
+    if (opaque.isEmpty || rects.isEmpty) return;
+    rects = [
+      for (final rect in rects)
+        if (rect.overlaps(opaque))
+          ...subtractOpaqueRect(rect, opaque)
+        else
+          rect,
+    ];
     _limit();
   }
 
@@ -39,7 +52,7 @@ class WindowPaintRegion {
         for (final addition in additions) ...subtractOpaqueRect(addition, rect)
       ];
       if (additions.length + rects.length > maxRects) {
-        rects = [bounds];
+        _fallback();
         return;
       }
     }
@@ -48,7 +61,7 @@ class WindowPaintRegion {
   }
 
   void _limit() {
-    if (rects.length > maxRects) rects = [bounds];
+    if (rects.length > maxRects) _fallback();
   }
 
   void requireBackdrop(List<Rect> visible, List<Rect> filters, double outset) {

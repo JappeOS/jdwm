@@ -131,6 +131,9 @@ class RenderWindowOcclusionStack extends RenderStack
           node is! RenderIgnorePointer &&
           node is! RenderPointerListener &&
           node is! RenderStack &&
+          !(node is RenderCustomSingleChildLayoutBox &&
+              node.delegate is ContentWindowLayout) &&
+          node is! RenderSemanticsAnnotations &&
           node is! RenderConstrainedBox) {
         return null;
       }
@@ -164,11 +167,27 @@ class RenderWindowOcclusionStack extends RenderStack
     return order;
   }
 
+  static bool _coveredByOutput(List<Rect> outputs, Rect frame) {
+    for (final output in outputs) {
+      if (output.left <= frame.left &&
+          output.top <= frame.top &&
+          output.right >= frame.right &&
+          output.bottom >= frame.bottom) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   void paintStack(PaintingContext context, Offset offset) {
+    final timer = FlutterFrameTrace.startOcclusion();
     final children = getChildrenAsList();
     final order = _paintOrder(children);
     final needed = WindowPaintRegion(Offset.zero & size);
+    // Keep guaranteed output coverage independent of the fragmented mask.
+    // Unknown effects and the rectangle budget may reset that mask to full.
+    final fullscreenFrames = <Rect>[];
     final masks = List<List<Rect>>.generate(children.length, (_) => const []);
     final paintedBounds = List<Rect?>.filled(children.length, null);
 
@@ -182,34 +201,70 @@ class RenderWindowOcclusionStack extends RenderStack
           )) {
         continue;
       }
-
-      masks[i] = List.of(needed.rects);
       if (child.size.isEmpty) continue;
+
       final backdrop = _backdrop(i, child);
       final translation = backdrop == null
           ? null
           : MatrixUtils.getAsTranslation(backdrop.getTransformTo(this));
       if (backdrop == null || translation == null) {
         // We cannot infer the input dependencies of arbitrary overlay widgets.
+        masks[i] = needed.rects;
         needed.rects = [needed.bounds];
         continue;
       }
-      // JDWM's fixed window shadow, border and resize handles fit within this
-      // conservative margin. Do not cull based on content bounds alone.
-      paintedBounds[i] =
-          (Offset.zero & backdrop.size).inflate(64).shift(translation);
-      needed.subtract(backdrop.opaquePaintRect.shift(translation));
-      needed.requireBackdrop(
-          masks[i],
-          backdrop.backdropPaintRects
-              .map((rect) => rect.shift(translation))
-              .toList(),
-          backdrop.backdropOutset);
+
+      final frame = translation & backdrop.size;
+
+      // Do not keep a window alive just to draw its shadow on another
+      // output. A real frame crossing the seam still needs normal clipping.
+      if (fullscreenFrames.isNotEmpty &&
+          _coveredByOutput(fullscreenFrames, frame)) {
+        paintedBounds[i] = frame;
+        FlutterFrameTrace.fullscreenCull();
+        continue;
+      }
+
+      // WindowPaintRegion replaces its list on each change, so the current
+      // list is a stable snapshot of the pixels needed from this window.
+      masks[i] = needed.rects;
+      if (backdrop.fullscreen) {
+        fullscreenFrames.add(frame);
+        paintedBounds[i] = frame;
+        needed.subtract(frame);
+        continue;
+      }
+
+      paintedBounds[i] = frame.inflate(backdrop.paintOutset);
+      if (needed.rects.isEmpty) continue;
+
+      final coverage = backdrop.coverage;
+      FlutterFrameTrace.opaqueRects(coverage.opaque.length);
+
+      for (final rect in coverage.opaque) {
+        needed.subtract(rect.shift(translation));
+        if (needed.rects.isEmpty) break;
+      }
+
+      if (coverage.filters.isNotEmpty) {
+        needed.requireBackdrop(
+            masks[i],
+            [for (final rect in coverage.filters) rect.shift(translation)],
+            backdrop.backdropOutset);
+      }
     }
+
+    FlutterFrameTrace.finishOcclusion(timer, needed.fallbacks);
 
     for (final i in order) {
       final child = children[i];
       final bounds = paintedBounds[i] ?? needed.bounds;
+
+      if (masks[i].isEmpty) {
+        FlutterFrameTrace.occlusion(bounds.intersect(needed.bounds), const []);
+        continue;
+      }
+
       final visible = masks[i]
           .where((rect) => rect.overlaps(bounds))
           .map((rect) => rect.intersect(bounds))
@@ -241,13 +296,14 @@ class RenderWindowOcclusionStack extends RenderStack
       }
 
       context.pushClipPath(
-          true,
-          offset,
-          needed.bounds,
-          path,
-          (context, offset) =>
-              context.paintChild(child, offset + parentData.offset),
-          clipBehavior: Clip.hardEdge);
+        true,
+        offset,
+        needed.bounds,
+        path,
+        (context, offset) =>
+            context.paintChild(child, offset + parentData.offset),
+        clipBehavior: Clip.hardEdge,
+      );
     }
   }
 }

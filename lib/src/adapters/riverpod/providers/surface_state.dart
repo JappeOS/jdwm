@@ -1,5 +1,6 @@
 import 'package:jdwm/src/ui/common/surface_presentation.dart';
 import 'package:jdwm/src/backend/platform_api.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -32,7 +33,7 @@ abstract class SurfaceState with _$SurfaceState {
     required List<int> subsurfacesBelow,
     required List<int> subsurfacesAbove,
     required Rect inputRegion,
-    @Default(Rect.zero) Rect opaqueRect,
+    @Default(<Rect>[]) List<Rect> opaqueRects,
   }) = _SurfaceState;
 }
 
@@ -66,7 +67,7 @@ class SurfaceStates extends _$SurfaceStates {
     required List<int> subsurfacesBelow,
     required List<int> subsurfacesAbove,
     required Rect inputRegion,
-    Rect opaqueRect = Rect.zero,
+    List<Rect> opaqueRects = const [],
   }) {
     state = state.copyWith(
         role: role,
@@ -79,6 +80,8 @@ class SurfaceStates extends _$SurfaceStates {
         subsurfacesBelow: subsurfacesBelow,
         subsurfacesAbove: subsurfacesAbove,
         inputRegion: inputRegion,
-        opaqueRect: opaqueRect);
+        opaqueRects: listEquals(state.opaqueRects, opaqueRects)
+            ? state.opaqueRects
+            : opaqueRects);
   }
 }

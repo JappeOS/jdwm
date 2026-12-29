@@ -27,7 +27,7 @@ void main() {
               sigma: sigma,
               radius: BorderRadius.circular(8),
               contentKey: contentKey,
-              opaqueRect: Rect.zero,
+              opaqueRects: const [],
               child: RepaintBoundary(
                   key: contentKey,
                   child: const ColoredBox(color: Color(0xff112233))),

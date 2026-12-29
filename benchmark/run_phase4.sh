@@ -8,7 +8,7 @@ echo "Profile runner: $runner"
 cd "$runner"
 flutter create --platforms=linux --project-name jdwm_profile --no-pub .
 cp "$checkout/pubspec.lock" pubspec.lock
-cp "$benchmark_dir/phase4.dart" lib/main.dart
+cp "$benchmark_dir/${2:-phase4.dart}" lib/main.dart
 cat >> pubspec.yaml <<YAML
 
 dependency_overrides:

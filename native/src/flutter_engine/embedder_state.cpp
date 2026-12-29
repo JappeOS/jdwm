@@ -663,6 +663,14 @@ void EmbedderState::commit_surface(const SurfaceCommitMessage& message) {
 			});
 		}
 
+		const auto& region = message.surface.opaque_rects;
+		const auto largest = region.empty() ? pixman_box32_t{} : region.front();
+		std::vector<int32_t> opaque_rects;
+		opaque_rects.reserve(region.size() * 4);
+		for (const auto& rect: region) {
+			opaque_rects.insert(opaque_rects.end(), {rect.x1, rect.y1, rect.x2, rect.y2});
+		}
+
 		auto map = EncodableMap{
 			  {EncodableValue("view_id"), EncodableValue((int64_t) message.view_id)},
 			  {EncodableValue("surface"), EncodableValue(EncodableMap{
@@ -673,11 +681,12 @@ void EmbedderState::commit_surface(const SurfaceCommitMessage& message) {
 					{EncodableValue("width"),             EncodableValue(message.surface.width)},
 					{EncodableValue("height"),            EncodableValue(message.surface.height)},
 					{EncodableValue("scale"),             EncodableValue(message.surface.scale)},
-					{EncodableValue("opaque_rect"), EncodableValue(EncodableList{
-						EncodableValue(message.surface.opaque_rect.x1),
-						EncodableValue(message.surface.opaque_rect.y1),
-						EncodableValue(message.surface.opaque_rect.x2),
-						EncodableValue(message.surface.opaque_rect.y2),
+					{EncodableValue("opaque_rects"),      EncodableValue(std::move(opaque_rects))},
+					{EncodableValue("opaque_rect"),       EncodableValue(EncodableList{
+						EncodableValue(largest.x1),
+						EncodableValue(largest.y1),
+						EncodableValue(largest.x2),
+						EncodableValue(largest.y2),
 					})},
 					{EncodableValue("source_box"),        EncodableValue(EncodableMap{
 						  {EncodableValue("x"),             EncodableValue(message.surface.source_box.x)},

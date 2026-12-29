@@ -4,21 +4,186 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:jdwm/jdwm.dart';
 import 'package:jdwm/src/ui/common/xdg_toplevel_surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jdwm/src/ui/common/window_backdrop.dart';
-import 'package:jdwm/src/ui/common/window_shadow.dart';
 import 'package:jdwm/src/ui/common/window_occlusion_stack.dart';
 import 'package:jdwm/src/util/window_occlusion.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as shadcn;
 
+import 'window_activation_test.dart' show mountManager, sendEvent;
+
 void main() {
+  testWidgets(
+      'native windows cover chrome when inactive and the output in fullscreen',
+      (tester) async {
+    final wm = (await mountManager(tester, [])).currentState!;
+    for (final (id, protocol) in [(1, 'xdg'), (2, 'xwayland')]) {
+      await sendEvent(tester, 'commit_toplevel_surface', id, protocol,
+          {'has_decoration': true, 'decoration': 2});
+      await sendEvent(tester, 'map_toplevel_surface', id, protocol);
+      wm.clientWindow(id)!.windowRect = const Rect.fromLTWH(160, 50, 320, 200);
+    }
+    await tester.pumpAndSettle();
+    RenderWindowBackdrop frame(int id) =>
+        tester.renderObject(find.byWidgetPredicate((w) =>
+            w is WindowBackdrop &&
+            w.contentKey == wm.clientWindow(id)!.repaintBoundaryKey));
+    expect(frame(1).coverage.opaque.single.contains(const Offset(100, 15)),
+        isTrue);
+    expect(frame(2).coverage.opaque, isEmpty);
+    final covered = wm
+        .clientWindow(1)!
+        .repaintBoundaryKey
+        .currentContext!
+        .findRenderObject()! as RenderRepaintBoundary;
+    await sendEvent(tester, 'set_toplevel_state', 2, 'xwayland',
+        {'visible': true, 'maximized': false, 'fullscreen': true});
+    await tester.pump(shadcn.kDefaultDuration ~/ 2);
+    expect(covered.debugLayer?.attached, isTrue);
+    await tester.pumpAndSettle();
+    expect(frame(2).fullscreen, isTrue);
+    expect(frame(2).coverage.opaque.single.size, const Size(600, 500));
+    expect(covered.debugLayer?.attached ?? false, isFalse);
+    await sendEvent(tester, 'set_toplevel_state', 2, 'xwayland',
+        {'visible': true, 'maximized': false, 'fullscreen': false});
+    expect(covered.debugLayer?.attached, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    JdwmBackendSession.shared.dispose();
+  });
+
+  testWidgets(
+      'fullscreen culls shadow-only overlap but preserves spanning frames',
+      (tester) async {
+    final manager = GlobalKey<WindowManagerState>();
+    await tester.pumpWidget(shadcn.Theme(
+      data: const shadcn.ThemeData(),
+      child: MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: WindowManager(
+            key: manager,
+            enableZenithBackend: false,
+            monitors: const [
+              MonitorConfig(id: 'left', bounds: Rect.fromLTWH(0, 0, 400, 600)),
+              MonitorConfig(
+                  id: 'right',
+                  bounds: Rect.fromLTWH(400, 0, 400, 600),
+                  margin: EdgeInsets.only(top: 40)),
+            ],
+          ),
+        ),
+      ),
+    ));
+    final wm = manager.currentState!;
+    final painters = List.generate(6, (_) => _PaintCounter());
+    WindowEntry add(int i, double x, double y, {bool fitted = false}) {
+      final entry = WindowEntry(
+        icon: const AssetImage('unused'),
+        sizeToContent: fitted,
+        usesToolbar: fitted,
+        content: SizedBox(
+            width: 120, height: 100, child: CustomPaint(painter: painters[i])),
+      );
+      if (fitted) entry.toolbar = const SizedBox(height: 32);
+      entry.windowRect = Rect.fromLTWH(x, y, 120, 132);
+      wm.pushWindow(entry, monitorId: x < 400 ? 'left' : 'right');
+      return entry;
+    }
+
+    final behind = add(0, 400, 60, fitted: true);
+    add(1, 396, 230);
+    final left = add(2, 20, 430);
+    final full = add(3, 560, 250)..fullscreen = true;
+    add(4, 560, 430);
+    await tester.pumpAndSettle();
+    expect(painters.map((p) => p.paints), [0, 1, 1, 1, 1, 0]);
+    expect(behind.repaintBoundaryKey.currentContext, isNotNull);
+    final frame = tester.renderObject<RenderWindowBackdrop>(
+        find.byWidgetPredicate((w) => w is WindowBackdrop && w.fullscreen));
+    expect(frame.coverage.opaque, [const Rect.fromLTWH(0, 0, 400, 600)]);
+    final otherFull = add(5, 120, 40)..fullscreen = true;
+    await tester.pumpAndSettle();
+    final leftContent = left.repaintBoundaryKey.currentContext!
+        .findRenderObject()! as RenderRepaintBoundary;
+    expect(leftContent.debugLayer?.attached ?? false, isFalse);
+    full.fullscreen = false;
+    await tester.pumpAndSettle();
+    expect(painters.first.paints, 1);
+    expect(leftContent.debugLayer?.attached ?? false, isFalse);
+    otherFull.minimized = true;
+    await tester.pumpAndSettle();
+    expect(leftContent.debugLayer?.attached, isTrue);
+  });
+
+  testWidgets(
+      'unfocused shell fill includes header and stays opaque across focus changes',
+      (tester) async {
+    final manager = GlobalKey<WindowManagerState>();
+    final capture = GlobalKey();
+    final theme = shadcn.ThemeData(
+        colorScheme: const shadcn.ThemeData()
+            .colorScheme
+            .copyWith(background: () => const Color(0x30223344)));
+    await tester.pumpWidget(shadcn.Theme(
+      data: theme,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: RepaintBoundary(
+          key: capture,
+          child: WindowManager(key: manager, enableZenithBackend: false),
+        ),
+      ),
+    ));
+    final wm = manager.currentState!;
+    WindowEntry add(double x) {
+      final entry = WindowEntry(
+          icon: const AssetImage('unused'), content: const SizedBox.expand());
+      entry.toolbar = const SizedBox(height: 50);
+      entry.windowRect = Rect.fromLTWH(x, 100, 240, 180);
+      wm.pushWindow(entry);
+      return entry;
+    }
+
+    final first = add(40);
+    final second = add(400);
+    await tester.pumpAndSettle();
+    RenderWindowBackdrop frame(WindowEntry entry) =>
+        tester.renderObject(find.byWidgetPredicate((w) =>
+            w is WindowBackdrop && w.contentKey == entry.repaintBoundaryKey));
+    final initial = frame(first);
+    expect(
+        initial.coverage.opaque.single.contains(const Offset(100, 25)), isTrue);
+    expect(initial.coverage.opaque.single.contains(Offset.zero), isFalse);
+    expect(initial.coverage.filters, isEmpty);
+    expect(frame(second).coverage.opaque, isEmpty);
+    await tester.runAsync(() async {
+      final image = await tester
+          .renderObject<RenderRepaintBoundary>(find.byKey(capture))
+          .toImage();
+      final bytes = (await image.toByteData())!;
+      for (final y in [125, 210]) {
+        expect(bytes.getUint32((y * image.width + 140) * 4), 0x223344ff);
+      }
+      image.dispose();
+    });
+    wm.requestFocus(first);
+    await tester.pumpAndSettle();
+    expect(frame(first), same(initial));
+    expect(initial.coverage.opaque, isEmpty);
+    expect(frame(second).coverage.opaque, isNotEmpty);
+  });
+
   testWidgets('covering and revealing a client never requests minimization',
       (tester) async {
     final visibilityChanges = <MethodCall>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('platform'), (call) async {
-      if (call.method == 'change_window_visibility') visibilityChanges.add(call);
+      if (call.method == 'change_window_visibility') {
+        visibilityChanges.add(call);
+      }
       return null;
     });
     final keys = [GlobalKey(), GlobalKey()];
@@ -31,7 +196,7 @@ void main() {
                   sigma: 0,
                   radius: BorderRadius.zero,
                   contentKey: keys[index],
-                  opaqueRect: Offset.zero & rect.size,
+                  opaqueRects: [Offset.zero & rect.size],
                   child: RepaintBoundary(key: keys[index], child: content),
                 ),
               ),
@@ -92,6 +257,53 @@ void main() {
     expect(painter.paints, 1);
   });
 
+  testWidgets('disjoint client regions cull both bands and preserve the gap',
+      (tester) async {
+    final keys = List.generate(4, (_) => GlobalKey());
+    final painters = List.generate(3, (_) => _PaintCounter());
+    Widget frame(int i, Rect rect, Widget content,
+            {List<Rect> opaque = const []}) =>
+        Positioned.fill(
+          child: WindowPaintBoundary(
+            child: Stack(children: [
+              Positioned.fromRect(
+                rect: rect,
+                child: WindowBackdrop(
+                  sigma: 0,
+                  radius: BorderRadius.zero,
+                  contentKey: keys[i],
+                  opaqueRects: opaque,
+                  child: RepaintBoundary(key: keys[i], child: content),
+                ),
+              ),
+            ]),
+          ),
+        );
+    const bands = [
+      Rect.fromLTWH(0, 0, 800, 200),
+      Rect.fromLTWH(0, 400, 800, 200),
+    ];
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: WindowOcclusionStack(contentKeys: keys, children: [
+        for (var i = 0; i < 3; i++)
+          frame(i, Rect.fromLTWH(200, 80.0 + i * 200, 40, 40),
+              CustomPaint(painter: painters[i])),
+        frame(
+            3,
+            const Rect.fromLTWH(0, 0, 800, 600),
+            Stack(children: [
+              for (final band in bands)
+                Positioned.fromRect(
+                    rect: band,
+                    child: const ColoredBox(color: Color(0xff889900))),
+            ]),
+            opaque: bands),
+      ]),
+    ));
+    expect(painters.map((p) => p.paints), [0, 1, 0]);
+  });
+
   testWidgets('30 windows skip covered paints and reveal retained content',
       (tester) async {
     final keys = List.generate(30, (_) => GlobalKey());
@@ -105,7 +317,7 @@ void main() {
                   sigma: 0,
                   radius: BorderRadius.zero,
                   contentKey: keys[i],
-                  opaqueRect: Offset.zero & rect.size,
+                  opaqueRects: [Offset.zero & rect.size],
                   child: RepaintBoundary(
                       key: keys[i], child: CustomPaint(painter: painters[i])),
                 ))
@@ -208,7 +420,7 @@ void main() {
         sigma: sigma,
         radius: BorderRadius.circular(8),
         contentKey: key,
-        opaqueRect: const Rect.fromLTWH(0, 12, width, height - 24),
+        opaqueRects: const [Rect.fromLTWH(0, 12, width, height - 24)],
         child: content,
       );
       if (transparent) backdrop = Opacity(opacity: 0.5, child: backdrop);

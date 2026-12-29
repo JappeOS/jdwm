@@ -6,6 +6,56 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jdwm/src/ui/common/window_backdrop.dart';
 
 void main() {
+  test('viewport clipping coalesces touching edges and preserves holes', () {
+    const viewport = Rect.fromLTWH(10, 20, 200, 200);
+    expect(
+        cropOpaqueRects(const [
+          Rect.fromLTRB(0, 0, 230, 60),
+          Rect.fromLTRB(10, 60, 210, 80),
+          Rect.fromLTRB(10, 100, 110, 220),
+          Rect.fromLTRB(110, 100, 230, 220),
+          Rect.fromLTRB(210, 20, 230, 40),
+        ], viewport),
+        const [
+          Rect.fromLTRB(0, 0, 200, 60),
+          Rect.fromLTRB(0, 80, 200, 200),
+        ]);
+  });
+
+  testWidgets(
+      'multiple opaque bands cull independently but only split blur once',
+      (tester) async {
+    final key = GlobalKey();
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: WindowBackdrop(
+        sigma: 8,
+        radius: BorderRadius.zero,
+        contentKey: key,
+        opaqueRects: const [
+          Rect.fromLTWH(0, 0, 800, 100),
+          Rect.fromLTWH(0, 150, 800, 240),
+        ],
+        child: Column(children: [
+          const SizedBox(height: 40),
+          Expanded(
+              child: RepaintBoundary(key: key, child: const SizedBox.expand())),
+        ]),
+      ),
+    ));
+    final frame =
+        tester.renderObject<RenderWindowBackdrop>(find.byType(WindowBackdrop));
+    final coverage = frame.coverage;
+    expect(coverage.opaque, const [
+      Rect.fromLTRB(1, 41, 799, 139),
+      Rect.fromLTRB(1, 191, 799, 429),
+    ]);
+    expect(coverage.filters, const [
+      Rect.fromLTRB(0, 0, 800, 190),
+      Rect.fromLTRB(0, 430, 800, 600),
+    ]);
+  });
+
   testWidgets('exposed blur pixels match the full backdrop filter',
       (tester) async {
     final captureKey = GlobalKey();
@@ -36,7 +86,7 @@ void main() {
                       sigma: sigma,
                       radius: BorderRadius.circular(8),
                       contentKey: contentKey,
-                      opaqueRect: opaque,
+                      opaqueRects: [opaque],
                       child: RepaintBoundary(
                           key: contentKey,
                           child: Stack(children: const [
@@ -114,7 +164,7 @@ void main() {
               sigma: 30,
               radius: BorderRadius.circular(8),
               contentKey: contentKey,
-              opaqueRect: opaque,
+              opaqueRects: [opaque],
               child: Column(children: [
                 SizedBox(height: toolbarHeight),
                 Expanded(

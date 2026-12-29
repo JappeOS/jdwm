@@ -138,7 +138,7 @@ final class SurfaceStatesProvider
   }
 }
 
-String _$surfaceStatesHash() => r'0cd7dd3b657683c28120bd31fda02e22183a70bf';
+String _$surfaceStatesHash() => r'4194af4dec546cc434e58533febe826caeb29b9e';
 
 final class SurfaceStatesFamily extends $Family
     with

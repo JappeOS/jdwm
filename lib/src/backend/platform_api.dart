@@ -480,7 +480,7 @@ class PlatformApi extends _$PlatformApi {
       bufferSourceBox: event.source,
       bufferSize: event.buffer,
       inputRegion: event.input,
-      opaqueRect: event.opaque,
+      opaqueRects: event.opaqueRects,
       subsurfacesBelow: [for (final child in event.below) child.id],
       subsurfacesAbove: [for (final child in event.above) child.id],
     );

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -119,6 +120,41 @@ void main() {
     });
     expect(container.read(subsurfaceStatesProvider(2)).position,
         const Offset(4, 5));
+    Future<Object?> opacity(Map<String, Object> metadata) =>
+        deliver(tester, 'commit_surface', {
+          ...parent,
+          'xdg_surface': {...rect, 'role': 1},
+          'surface': {...parent['surface'] as Map, ...metadata},
+        });
+    List<Rect> region() => container.read(surfaceStatesProvider(1)).opaqueRects;
+    expect(region(), isEmpty);
+    await opacity({
+      'opaque_rect': [0, 0, 20, 20]
+    });
+    expect(region(), [const Rect.fromLTRB(0, 0, 20, 20)]);
+    await opacity({
+      'opaque_rect': [0, 0, 20, 20],
+      'opaque_rects': Int32List.fromList([0, 0, 20, 5, 0, 15, 20, 20])
+    });
+    final bands = [
+      const Rect.fromLTRB(0, 0, 20, 5),
+      const Rect.fromLTRB(0, 15, 20, 20)
+    ];
+    expect(region(), bands);
+    for (final malformed in [
+      [0, 0, 1],
+      [1, 1, 0, 2],
+      [0, 0, double.nan, 2],
+      List.filled(68, 0)
+    ]) {
+      await expectLater(opacity({'opaque_rects': malformed}), invalid);
+      expect(region(), bands);
+    }
+    await opacity({
+      'opaque_rects': [],
+      'opaque_rect': [0, 0, 20, 20]
+    });
+    expect(region(), isEmpty);
     await deliver(tester, 'surface_destroyed', 1);
     await tester.pump(Duration.zero);
     expect(container.exists(surfaceStatesProvider(1)), isFalse);

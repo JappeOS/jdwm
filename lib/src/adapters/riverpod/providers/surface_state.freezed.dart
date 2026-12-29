@@ -25,7 +25,7 @@ mixin _$SurfaceState {
   List<int> get subsurfacesBelow;
   List<int> get subsurfacesAbove;
   Rect get inputRegion;
-  Rect get opaqueRect;
+  List<Rect> get opaqueRects;
 
   /// Create a copy of SurfaceState
   /// with the given fields replaced by the non-null parameter values.
@@ -59,8 +59,8 @@ mixin _$SurfaceState {
                 .equals(other.subsurfacesAbove, subsurfacesAbove) &&
             (identical(other.inputRegion, inputRegion) ||
                 other.inputRegion == inputRegion) &&
-            (identical(other.opaqueRect, opaqueRect) ||
-                other.opaqueRect == opaqueRect));
+            const DeepCollectionEquality()
+                .equals(other.opaqueRects, opaqueRects));
   }
 
   @override
@@ -77,11 +77,11 @@ mixin _$SurfaceState {
       const DeepCollectionEquality().hash(subsurfacesBelow),
       const DeepCollectionEquality().hash(subsurfacesAbove),
       inputRegion,
-      opaqueRect);
+      const DeepCollectionEquality().hash(opaqueRects));
 
   @override
   String toString() {
-    return 'SurfaceState(role: $role, viewId: $viewId, textureId: $textureId, surfacePosition: $surfacePosition, surfaceSize: $surfaceSize, scale: $scale, bufferSourceBox: $bufferSourceBox, bufferSize: $bufferSize, subsurfacesBelow: $subsurfacesBelow, subsurfacesAbove: $subsurfacesAbove, inputRegion: $inputRegion, opaqueRect: $opaqueRect)';
+    return 'SurfaceState(role: $role, viewId: $viewId, textureId: $textureId, surfacePosition: $surfacePosition, surfaceSize: $surfaceSize, scale: $scale, bufferSourceBox: $bufferSourceBox, bufferSize: $bufferSize, subsurfacesBelow: $subsurfacesBelow, subsurfacesAbove: $subsurfacesAbove, inputRegion: $inputRegion, opaqueRects: $opaqueRects)';
   }
 }
 
@@ -103,7 +103,7 @@ abstract mixin class $SurfaceStateCopyWith<$Res> {
       List<int> subsurfacesBelow,
       List<int> subsurfacesAbove,
       Rect inputRegion,
-      Rect opaqueRect});
+      List<Rect> opaqueRects});
 }
 
 /// @nodoc
@@ -129,7 +129,7 @@ class _$SurfaceStateCopyWithImpl<$Res> implements $SurfaceStateCopyWith<$Res> {
     Object? subsurfacesBelow = null,
     Object? subsurfacesAbove = null,
     Object? inputRegion = null,
-    Object? opaqueRect = null,
+    Object? opaqueRects = null,
   }) {
     return _then(_self.copyWith(
       role: null == role
@@ -176,10 +176,10 @@ class _$SurfaceStateCopyWithImpl<$Res> implements $SurfaceStateCopyWith<$Res> {
           ? _self.inputRegion
           : inputRegion // ignore: cast_nullable_to_non_nullable
               as Rect,
-      opaqueRect: null == opaqueRect
-          ? _self.opaqueRect
-          : opaqueRect // ignore: cast_nullable_to_non_nullable
-              as Rect,
+      opaqueRects: null == opaqueRects
+          ? _self.opaqueRects
+          : opaqueRects // ignore: cast_nullable_to_non_nullable
+              as List<Rect>,
     ));
   }
 }
@@ -289,7 +289,7 @@ extension SurfaceStatePatterns on SurfaceState {
             List<int> subsurfacesBelow,
             List<int> subsurfacesAbove,
             Rect inputRegion,
-            Rect opaqueRect)?
+            List<Rect> opaqueRects)?
         $default, {
     required TResult orElse(),
   }) {
@@ -308,7 +308,7 @@ extension SurfaceStatePatterns on SurfaceState {
             _that.subsurfacesBelow,
             _that.subsurfacesAbove,
             _that.inputRegion,
-            _that.opaqueRect);
+            _that.opaqueRects);
       case _:
         return orElse();
     }
@@ -341,7 +341,7 @@ extension SurfaceStatePatterns on SurfaceState {
             List<int> subsurfacesBelow,
             List<int> subsurfacesAbove,
             Rect inputRegion,
-            Rect opaqueRect)
+            List<Rect> opaqueRects)
         $default,
   ) {
     final _that = this;
@@ -359,7 +359,7 @@ extension SurfaceStatePatterns on SurfaceState {
             _that.subsurfacesBelow,
             _that.subsurfacesAbove,
             _that.inputRegion,
-            _that.opaqueRect);
+            _that.opaqueRects);
       case _:
         throw StateError('Unexpected subclass');
     }
@@ -391,7 +391,7 @@ extension SurfaceStatePatterns on SurfaceState {
             List<int> subsurfacesBelow,
             List<int> subsurfacesAbove,
             Rect inputRegion,
-            Rect opaqueRect)?
+            List<Rect> opaqueRects)?
         $default,
   ) {
     final _that = this;
@@ -409,7 +409,7 @@ extension SurfaceStatePatterns on SurfaceState {
             _that.subsurfacesBelow,
             _that.subsurfacesAbove,
             _that.inputRegion,
-            _that.opaqueRect);
+            _that.opaqueRects);
       case _:
         return null;
     }
@@ -431,9 +431,10 @@ class _SurfaceState implements SurfaceState {
       required final List<int> subsurfacesBelow,
       required final List<int> subsurfacesAbove,
       required this.inputRegion,
-      this.opaqueRect = Rect.zero})
+      final List<Rect> opaqueRects = const <Rect>[]})
       : _subsurfacesBelow = subsurfacesBelow,
-        _subsurfacesAbove = subsurfacesAbove;
+        _subsurfacesAbove = subsurfacesAbove,
+        _opaqueRects = opaqueRects;
 
   @override
   final SurfaceRole role;
@@ -471,9 +472,14 @@ class _SurfaceState implements SurfaceState {
 
   @override
   final Rect inputRegion;
+  final List<Rect> _opaqueRects;
   @override
   @JsonKey()
-  final Rect opaqueRect;
+  List<Rect> get opaqueRects {
+    if (_opaqueRects is EqualUnmodifiableListView) return _opaqueRects;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(_opaqueRects);
+  }
 
   /// Create a copy of SurfaceState
   /// with the given fields replaced by the non-null parameter values.
@@ -507,8 +513,8 @@ class _SurfaceState implements SurfaceState {
                 .equals(other._subsurfacesAbove, _subsurfacesAbove) &&
             (identical(other.inputRegion, inputRegion) ||
                 other.inputRegion == inputRegion) &&
-            (identical(other.opaqueRect, opaqueRect) ||
-                other.opaqueRect == opaqueRect));
+            const DeepCollectionEquality()
+                .equals(other._opaqueRects, _opaqueRects));
   }
 
   @override
@@ -525,11 +531,11 @@ class _SurfaceState implements SurfaceState {
       const DeepCollectionEquality().hash(_subsurfacesBelow),
       const DeepCollectionEquality().hash(_subsurfacesAbove),
       inputRegion,
-      opaqueRect);
+      const DeepCollectionEquality().hash(_opaqueRects));
 
   @override
   String toString() {
-    return 'SurfaceState(role: $role, viewId: $viewId, textureId: $textureId, surfacePosition: $surfacePosition, surfaceSize: $surfaceSize, scale: $scale, bufferSourceBox: $bufferSourceBox, bufferSize: $bufferSize, subsurfacesBelow: $subsurfacesBelow, subsurfacesAbove: $subsurfacesAbove, inputRegion: $inputRegion, opaqueRect: $opaqueRect)';
+    return 'SurfaceState(role: $role, viewId: $viewId, textureId: $textureId, surfacePosition: $surfacePosition, surfaceSize: $surfaceSize, scale: $scale, bufferSourceBox: $bufferSourceBox, bufferSize: $bufferSize, subsurfacesBelow: $subsurfacesBelow, subsurfacesAbove: $subsurfacesAbove, inputRegion: $inputRegion, opaqueRects: $opaqueRects)';
   }
 }
 
@@ -553,7 +559,7 @@ abstract mixin class _$SurfaceStateCopyWith<$Res>
       List<int> subsurfacesBelow,
       List<int> subsurfacesAbove,
       Rect inputRegion,
-      Rect opaqueRect});
+      List<Rect> opaqueRects});
 }
 
 /// @nodoc
@@ -580,7 +586,7 @@ class __$SurfaceStateCopyWithImpl<$Res>
     Object? subsurfacesBelow = null,
     Object? subsurfacesAbove = null,
     Object? inputRegion = null,
-    Object? opaqueRect = null,
+    Object? opaqueRects = null,
   }) {
     return _then(_SurfaceState(
       role: null == role
@@ -627,10 +633,10 @@ class __$SurfaceStateCopyWithImpl<$Res>
           ? _self.inputRegion
           : inputRegion // ignore: cast_nullable_to_non_nullable
               as Rect,
-      opaqueRect: null == opaqueRect
-          ? _self.opaqueRect
-          : opaqueRect // ignore: cast_nullable_to_non_nullable
-              as Rect,
+      opaqueRects: null == opaqueRects
+          ? _self._opaqueRects
+          : opaqueRects // ignore: cast_nullable_to_non_nullable
+              as List<Rect>,
     ));
   }
 }

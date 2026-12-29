@@ -118,3 +118,35 @@ class RenderContentSizedWindow extends RenderBox
   void paint(PaintingContext context, Offset offset) =>
       defaultPaint(context, offset);
 }
+
+/// Place the measured child during layout so painting and hit testing use
+/// the same origin before the post-frame geometry update.
+class ContentWindowLayout extends SingleChildLayoutDelegate {
+  final Offset origin;
+  final Rect? initialBounds;
+  final BoxConstraints constraints;
+
+  const ContentWindowLayout({
+    required this.origin,
+    required this.initialBounds,
+    required this.constraints,
+  });
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      this.constraints;
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final bounds = initialBounds;
+    return bounds == null
+        ? origin
+        : WindowEntry.centeredFrame(bounds, childSize).topLeft;
+  }
+
+  @override
+  bool shouldRelayout(ContentWindowLayout oldDelegate) =>
+      origin != oldDelegate.origin ||
+      initialBounds != oldDelegate.initialBounds ||
+      constraints != oldDelegate.constraints;
+}
