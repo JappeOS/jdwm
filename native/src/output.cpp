@@ -7,6 +7,7 @@
 #include "debug.hpp"
 #include "cursor_debug.hpp"
 #include "output/zenith_output_manager.hpp"
+#include "output/drm_lease_manager.hpp"
 #include "output/rendering_policy.hpp"
 #include "output/frame_timing_trace.hpp"
 #include "output/cursor_repaint.hpp"
@@ -262,6 +263,9 @@ static void notify_legacy_clients_frame_done(ZenithServer* server, wlr_output* w
 void output_create_handle(wl_listener* listener, void* data) {
 	ZenithServer* server = wl_container_of(listener, server, new_output);
 	auto* wlr_output = static_cast<struct wlr_output*>(data);
+
+	if (server->drm_lease_manager->handle_output(wlr_output))
+		return;
 
 	/* Configures the output created by the backend to use our allocator and our renderer */
 	if (!wlr_output_init_render(wlr_output, server->allocator, server->renderer)) {

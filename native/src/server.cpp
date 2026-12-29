@@ -9,6 +9,7 @@
 #include "egl/create_shared_egl_context.hpp"
 #include "zenith_toplevel_decoration.hpp"
 #include "output/output_management.hpp"
+#include "output/drm_lease_manager.hpp"
 #include <cmath>
 #include "output/zenith_output_manager.hpp"
 #include "build_info.hpp"
@@ -430,6 +431,7 @@ void ZenithServer::initialize() {
 	}
 
 	output_management = std::make_unique<zenith::OutputManagement>(this);
+	drm_lease_manager = std::make_unique<zenith::DrmLeaseManager>(this);
 	output_layout = wlr_output_layout_create(display);
 	if (output_layout == nullptr) {
 		wlr_log(WLR_ERROR, "Could not create wlroots output layout");
@@ -671,6 +673,7 @@ void ZenithServer::shutdown() {
 
 	// wlroots asserts protocol event listener lists are empty on teardown.
 	if (new_output.link.next) wl_list_remove(&new_output.link);
+	drm_lease_manager.reset();
 	if (new_surface.link.next) wl_list_remove(&new_surface.link);
 	if (new_xdg_toplevel.link.next) wl_list_remove(&new_xdg_toplevel.link);
 	if (new_xdg_popup.link.next) wl_list_remove(&new_xdg_popup.link);

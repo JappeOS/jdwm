@@ -51,6 +51,7 @@ struct wlr_xwayland_surface;
 namespace zenith {
 class ZenithOutputManager;
 class OutputManagement;
+class DrmLeaseManager;
 class WindowMetadata;
 }
 
@@ -101,6 +102,7 @@ public:
 	std::shared_ptr<ZenithOutput> output = {}; // We support a single output at the moment.
 	std::unique_ptr<zenith::ZenithOutputManager> output_manager{};
 	std::unique_ptr<zenith::OutputManagement> output_management{};
+	std::unique_ptr<zenith::DrmLeaseManager> drm_lease_manager{};
 	std::unique_ptr<zenith::WindowMetadata> window_metadata{};
 	std::atomic<int> composition_source_height_cache{0};
 
