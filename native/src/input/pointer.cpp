@@ -18,9 +18,9 @@ extern "C" {
 #undef static
 }
 
-static void schedule_cursor_frame(ZenithServer* server) {
+static void schedule_cursor_frame(ZenithServer* server, bool motion = false) {
 	if (server->pointer != nullptr) {
-		server->output_manager->schedule_cursor_frame(server->pointer->cursor->x, server->pointer->cursor->y);
+		server->output_manager->schedule_cursor_frame(server->pointer->cursor->x, server->pointer->cursor->y, motion);
 	}
 }
 
@@ -254,11 +254,13 @@ void server_cursor_motion(wl_listener* listener, void* data) {
 	 * special configuration applied for the specific input device which
 	 * generated the event. You can pass NULL for the device if you want to move
 	 * the cursor around without any input. */
-	if (!pointer->is_locked()) {
+	const bool move_cursor = !pointer->is_locked();
+	if (move_cursor) {
 		wlr_cursor_move(pointer->cursor, &event->pointer->base, event->delta_x, event->delta_y);
 	}
+
 	server->output_manager->update_active_output_from_cursor(pointer->cursor->x, pointer->cursor->y);
-	schedule_cursor_frame(server);
+	schedule_cursor_frame(server, move_cursor);
 
 	FlutterPointerEvent e = {};
 	e.struct_size = sizeof(FlutterPointerEvent);
@@ -290,11 +292,12 @@ void server_cursor_motion_absolute(wl_listener* listener, void* data) {
 		return;
 	}
 
-	if (!pointer->is_locked()) {
+	const bool move_cursor = !pointer->is_locked();
+	if (move_cursor) {
 		wlr_cursor_warp_absolute(pointer->cursor, &event->pointer->base, event->x, event->y);
 	}
 	server->output_manager->update_active_output_from_cursor(pointer->cursor->x, pointer->cursor->y);
-	schedule_cursor_frame(server);
+	schedule_cursor_frame(server, move_cursor);
 
 	FlutterPointerEvent e = {};
 	e.struct_size = sizeof(FlutterPointerEvent);

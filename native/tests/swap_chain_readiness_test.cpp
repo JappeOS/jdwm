@@ -19,6 +19,8 @@ int main() {
 
 	publish(1);
 	auto displayed = chain.start_read_slot();
+	assert(!chain.start_read_slot(nullptr, 1));
+	assert(displayed->presentation_refs == 1);
 	publish(2);
 	int pending = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	assert(pending >= 0);
@@ -28,7 +30,8 @@ int main() {
 	auto* next_target = chain.start_write();
 	assert(next_target && *next_target != 2);
 	bool latest_pending = false;
-	auto ready = chain.start_read_slot(&latest_pending);
+	assert(!chain.start_read_slot(&latest_pending, 2) && latest_pending);
+	auto ready = chain.start_read_slot(&latest_pending, 1);
 	assert(latest_pending);
 	assert(*ready->buffer == 2); // Advance beyond the displayed frame, not back to 1.
 	assert(ready->is_ready_nonblocking());
@@ -40,7 +43,7 @@ int main() {
 	assert(*chain.start_read_slot()->buffer == 2);
 
 	assert(eventfd_write(pending, 1) == 0);
-	auto newest = chain.start_read_slot(&latest_pending);
+	auto newest = chain.start_read_slot(&latest_pending, 2);
 	assert(!latest_pending);
 	assert(*newest->buffer == 3);
 	assert(*ready->buffer == 2); // Older leases survive readiness changes.

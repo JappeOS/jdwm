@@ -6,6 +6,8 @@
 #include <time.h>
 #include <unordered_map>
 #include <array>
+#include <algorithm>
+#include <vector>
 #include "damage_history.hpp"
 #include "util/environment.hpp"
 
@@ -55,6 +57,39 @@ inline void trace_frame_sample(const char* stage, const char* output,
 	        double(sample.maximum) / 1e6, (unsigned long long) sample.blocked);
 	sample = {};
 	sample.since = now;
+}
+
+// One sample per synchronized presentation with motion. Keep the distribution
+// out of the general stage counters and reuse its storage across trace windows.
+inline void trace_cursor_latency(const char* output, uint64_t elapsed_ns) {
+	if (!frame_timing_enabled())
+		return;
+
+	struct Batch {
+		uint64_t since = 0;
+		std::vector<uint64_t> values;
+	};
+
+	thread_local std::unordered_map<std::string, Batch> batches;
+	auto& batch = batches[output];
+	const auto now = frame_trace_now();
+	if (!batch.since)
+		batch.since = now;
+
+	auto& values = batch.values;
+	values.push_back(elapsed_ns);
+	if (now - batch.since < 1'000'000'000ull)
+		return;
+
+	std::sort(values.begin(), values.end());
+	const auto n = values.size();
+	const double median = (values[(n - 1) / 2] + values[n / 2]) / 2e6;
+	wlr_log(WLR_INFO, "zenith:frame-timing output=%s stage=cursor-present-latency "
+	        "samples=%zu median_ms=%.3f p95_ms=%.3f max_ms=%.3f",
+	        output, n, median, values[n - 1 - n / 20] / 1e6, values.back() / 1e6);
+
+	values.clear();
+	batch.since = now;
 }
 
 inline void trace_damage(const char* stage, const char* output, const Damage& damage) {

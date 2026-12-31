@@ -307,8 +307,35 @@ void output_frame(wl_listener* listener, void* data) {
 	if (!output->scheduler.begin_frame())
 		return;
 
+	// A newer completed frame always wins. On motion alone avoid pinning
+	// the displayed buffer, rebinding the scene or entering a GL context.
+	const bool cursor_only = output->cursor_presentation.eligible(output->scene_output) &&
+		!output->cursor_cleanup_pending && !output->scene_commit_pending &&
+		!output->scheduler.needs_resubmit() && output->presented_slot && output->last_scene_buffer &&
+		output->last_source_generation == source_swap_chain->damage_history.generation() &&
+		!zenith::render::force_full_repaint();
+
 	bool latest_pending = false;
-	auto source_slot = source_swap_chain->start_read_slot(&latest_pending);
+	auto source_slot = source_swap_chain->start_read_slot(
+		&latest_pending,
+		cursor_only ? output->last_presented_source_serial : 0);
+
+	if (cursor_only && !source_slot) {
+		using Result = zenith::render::CursorPresentation::Result;
+		const auto result = output->cursor_presentation.submit(output->wlr_output, output->scheduler);
+
+		if (result != Result::Fallback) {
+			if (latest_pending)
+				output->scheduler.retry(true);
+			if (result == Result::Submitted)
+				notify_legacy_clients_frame_done(server, output->wlr_output);
+			return;
+		}
+
+		// Unsupported or rejected by KMS. Use the ordinary presentation path.
+		source_slot = source_swap_chain->start_read_slot(&latest_pending);
+	}
+
 	zenith::render::trace_frame_sample("latest-fence", output->wlr_output->name, 0, latest_pending);
 	if (latest_pending) {
 		output->scheduler.retry(true);
@@ -322,7 +349,7 @@ void output_frame(wl_listener* listener, void* data) {
 
 	const bool cursor_repaint_requested = zenith::render::cursor_needs_repaint(
 		*output->wlr_output,
-		output->cursor_frame_pending);
+		output->cursor_presentation.pending());
 
 	const bool source_ready = source_slot->is_ready_nonblocking();
 	zenith::render::trace_frame_sample("source-fence", output->wlr_output->name, 0, !source_ready);
@@ -450,7 +477,7 @@ void output_frame(wl_listener* listener, void* data) {
 			return;
 		}
 		zenith::render::FrameTimingScope commit_timer("scene-commit", output->wlr_output->name);
-		output->scheduler.begin_commit(source_slot->frame_serial.load());
+		output->scheduler.begin_commit(source_slot->frame_serial.load(), output->cursor_presentation.motion_time());
 		output_committed = wlr_scene_output_commit(output->scene_output, nullptr);
 		output->scheduler.end_commit(output_committed);
 	}
@@ -464,7 +491,7 @@ void output_frame(wl_listener* listener, void* data) {
 	output->commit_failures.count = 0;
 	output->last_scene_buffer = source_wlr_buffer;
 	output->scene_commit_pending = false;
-	output->cursor_frame_pending = false;
+	output->cursor_presentation.committed();
 	output->cursor_cleanup_pending = false;
 	output->last_presented_source_serial = same_generation
 		? std::max(output->last_presented_source_serial, source_frame_serial) : source_frame_serial;
@@ -589,7 +616,7 @@ void output_destroy(wl_listener* listener, void* data) {
 	output->scene_slot.reset();
 	output->scene_commit_pending = false;
 	output->last_scene_buffer = nullptr;
-	output->cursor_frame_pending = false;
+	output->cursor_presentation = {};
 	output->cursor_cleanup_pending = false;
 	output->cursor_visible_last_event = false;
 	output->has_last_source_box = false;

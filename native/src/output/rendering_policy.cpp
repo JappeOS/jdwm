@@ -36,6 +36,13 @@ size_t desired_swapchain_buffer_count(const ZenithServer* server) {
 	return 8;
 }
 
+bool cursor_only_commits_enabled() {
+	// Opt in until hardware validation on the supported DRM drivers.
+	static const bool enabled = zenith::config::flag_enabled("ZENITH_ENABLE_CURSOR_ONLY_COMMIT") &&
+		!zenith::config::flag_enabled("ZENITH_DISABLE_CURSOR_ONLY_COMMIT");
+	return enabled;
+}
+
 bool force_software_cursor() {
 	return zenith::config::flag_enabled("ZENITH_FORCE_SOFTWARE_CURSOR");
 }

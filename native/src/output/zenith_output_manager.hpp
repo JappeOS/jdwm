@@ -39,7 +39,7 @@ public:
 	bool request_state(ZenithOutput* output, const wlr_output_state& state) const;
 
 	ZenithOutput* output_for_cursor(double x, double y) const;
-	void schedule_cursor_frame(double x, double y) const;
+	void schedule_cursor_frame(double x, double y, bool motion = false) const;
 	void schedule_compositor_frame() const;
 	void set_display_enabled(bool enable) const;
 	void refresh_xwayland_workareas() const;

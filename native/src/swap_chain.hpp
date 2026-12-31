@@ -62,7 +62,9 @@ struct SwapChain {
 	uint64_t end_write(array_view<FlutterRect> damage, int ready_fence_fd = -1);
 
 	[[nodiscard]] T* start_read();
-	[[nodiscard]] std::shared_ptr<Slot<T>> start_read_slot(bool* latest_pending = nullptr);
+	// With a nonzero after_serial, only pin a newer completed frame.
+	[[nodiscard]] std::shared_ptr<Slot<T>> start_read_slot(bool* latest_pending = nullptr,
+	                                                       uint64_t after_serial = 0);
 	// Nonblocking GPU admission check for the Wayland-thread vsync scheduler.
 	[[nodiscard]] bool can_schedule_frame();
 	// Caller owns the duplicate. Lease contention has no GPU fence.

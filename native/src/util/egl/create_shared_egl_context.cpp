@@ -82,7 +82,46 @@ static ContextConfig choose_context_config(EGLDisplay display, const char* exten
 	return {};
 }
 
-struct wlr_egl* create_shared_egl_context(struct wlr_egl* egl) {
+static void log_priority(
+	EGLDisplay display,
+	EGLContext context,
+	const char* role,
+    bool supported,
+	bool fallback = false
+) {
+	if (!supported) {
+		wlr_log(WLR_INFO, "zenith:egl: %s context priority unsupported", role);
+		return;
+	}
+
+	EGLint priority;
+	if (!eglQueryContext(display, context, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &priority)) {
+		wlr_log(WLR_INFO, "zenith:egl: %s effective priority unknown (query error 0x%x)",
+		        role, eglGetError());
+		return;
+	}
+
+	const char* effective = "unknown";
+	switch (priority) {
+	case EGL_CONTEXT_PRIORITY_HIGH_IMG: effective = "high"; break;
+	case EGL_CONTEXT_PRIORITY_MEDIUM_IMG: effective = "medium"; break;
+	case EGL_CONTEXT_PRIORITY_LOW_IMG: effective = "low"; break;
+	}
+
+	wlr_log(WLR_INFO, "zenith:egl: %s requested=%s effective=%s",
+	        role, fallback ? "default (retry)" : "high", effective);
+}
+
+void log_renderer_egl_priority(wlr_egl* egl) {
+	if (!egl)
+		return;
+
+	auto display = wlr_egl_get_display(egl);
+	log_priority(display, wlr_egl_get_context(egl), "wlroots",
+	             extension_supported(eglQueryString(display, EGL_EXTENSIONS), "EGL_IMG_context_priority"));
+}
+
+wlr_egl* create_shared_egl_context(wlr_egl* egl, const char* role) {
 	if (egl == nullptr) {
 		return nullptr;
 	}
@@ -102,24 +141,36 @@ struct wlr_egl* create_shared_egl_context(struct wlr_egl* egl) {
 	std::vector<EGLint> attribs = {
 		EGL_CONTEXT_CLIENT_VERSION, 2,
 	};
-	if (extension_supported(extensions, "EGL_IMG_context_priority")) {
-		attribs.push_back(EGL_CONTEXT_PRIORITY_LEVEL_IMG);
-		attribs.push_back(EGL_CONTEXT_PRIORITY_HIGH_IMG);
-	}
-
 	if (extension_supported(extensions, "EGL_EXT_create_context_robustness")) {
 		attribs.push_back(EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT);
 		attribs.push_back(EGL_LOSE_CONTEXT_ON_RESET_EXT);
 	}
 
+	// Keep the priority pair last so retry preserves the sharing contract.
+	const bool priority = extension_supported(extensions, "EGL_IMG_context_priority");
+	const auto priority_index = attribs.size();
+	if (priority) {
+		attribs.push_back(EGL_CONTEXT_PRIORITY_LEVEL_IMG);
+		attribs.push_back(EGL_CONTEXT_PRIORITY_HIGH_IMG);
+	}
+
 	attribs.push_back(EGL_NONE);
 
 	EGLContext shared_egl_context = eglCreateContext(display, egl_config.config, context, attribs.data());
+	const bool fallback = priority && shared_egl_context == EGL_NO_CONTEXT;
+	if (fallback) {
+		wlr_log(WLR_INFO, "zenith:egl: %s high priority creation failed (0x%x), retrying at default",
+		        role, eglGetError());
+		attribs[priority_index] = EGL_NONE;
+		shared_egl_context = eglCreateContext(display, egl_config.config, context, attribs.data());
+	}
+
 	if (shared_egl_context == EGL_NO_CONTEXT) {
-		wlr_log(WLR_ERROR, "zenith: failed to create shared Flutter EGL context");
+		wlr_log(WLR_ERROR, "zenith:egl: %s context creation failed (0x%x)", role, eglGetError());
 		return nullptr;
 	}
 
+	log_priority(display, shared_egl_context, role, priority, fallback);
 	auto* shared = wlr_egl_create_with_context(display, shared_egl_context);
 	if (!shared)
 		eglDestroyContext(display, shared_egl_context);

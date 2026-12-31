@@ -21,7 +21,8 @@ public:
 	void retry(bool waiting_for_fence = false);
 	void source_ready();
 	bool waiting_for_source() const { return fence_wait_ != 0; }
-	void begin_commit(uint64_t serial);
+	void begin_commit(uint64_t serial, uint64_t motion_time = 0);
+	void cursor_submitted(uint64_t motion_time);
 	void end_commit(bool success);
 	void presented(const wlr_output_event_present& event);
 
@@ -31,12 +32,14 @@ public:
 
 private:
 	struct Submission {
-		uint32_t sequence;
-		uint64_t serial;
-		uint64_t submitted;
-		uint64_t predicted;
-		bool latest_pending;
+		uint32_t sequence = 0;
+		uint64_t serial = 0;
+		uint64_t submitted = 0;
+		uint64_t predicted = 0;
+		bool latest_pending = false;
 		uint64_t completed = 0;
+		uint64_t motion_time = 0;
+		bool cursor_only = false;
 	};
 
 	void wake();

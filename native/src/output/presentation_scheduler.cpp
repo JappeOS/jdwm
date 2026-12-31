@@ -18,8 +18,10 @@ void PresentationScheduler::reset() {
 	admission_.reset();
 	production_ = {};
 	vsync_.cancel();
-	for (const auto& output : server_.outputs)
+	for (const auto& output : server_.outputs) {
 		output->scheduler.reset();
+		output->cursor_presentation = {};
+	}
 }
 
 void PresentationScheduler::reconcile() {

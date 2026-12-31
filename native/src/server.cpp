@@ -594,12 +594,13 @@ int ZenithServer::run(const char* startup_command) {
 	}
 
 	wlr_egl* main_egl = wlr_gles2_renderer_get_egl(renderer);
+	log_renderer_egl_priority(main_egl);
 
 	// Create 2 OpenGL shared contexts for rendering operations.
 	auto flutter_gl_context = std::unique_ptr<wlr_egl, decltype(&wlr_egl_destroy)>(
-		create_shared_egl_context(main_egl), wlr_egl_destroy);
+		create_shared_egl_context(main_egl, "flutter-raster"), wlr_egl_destroy);
 	auto flutter_resource_gl_context = std::unique_ptr<wlr_egl, decltype(&wlr_egl_destroy)>(
-		create_shared_egl_context(main_egl), wlr_egl_destroy);
+		create_shared_egl_context(main_egl, "flutter-resource"), wlr_egl_destroy);
 	if (flutter_gl_context == nullptr || flutter_resource_gl_context == nullptr) {
 		wlr_log(
 			WLR_ERROR,

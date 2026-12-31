@@ -414,7 +414,7 @@ ZenithOutput* ZenithOutputManager::output_for_cursor(double x, double y) const {
 	return output != nullptr ? output : server_->output.get();
 }
 
-void ZenithOutputManager::schedule_cursor_frame(double x, double y) const {
+void ZenithOutputManager::schedule_cursor_frame(double x, double y, bool motion) const {
 	if (!output_exists(server_, last_cursor_output_)) {
 		last_cursor_output_ = nullptr;
 	}
@@ -436,11 +436,12 @@ void ZenithOutputManager::schedule_cursor_frame(double x, double y) const {
 				: "<none>"
 		);
 	}
-	auto schedule_cursor_output = [](ZenithOutput* output, bool cleanup_pending) {
+
+	auto schedule_cursor_output = [motion](ZenithOutput* output, bool cleanup_pending) {
 		if (output == nullptr || output->wlr_output == nullptr || !output->wlr_output->enabled) {
 			return;
 		}
-		output->cursor_frame_pending = true;
+		output->cursor_presentation.request(motion && !cleanup_pending, output->wlr_output->name);
 		output->cursor_cleanup_pending = output->cursor_cleanup_pending || cleanup_pending;
 		output->scheduler.request();
 	};

@@ -128,12 +128,28 @@ void OutputScheduler::source_ready() {
 	}
 }
 
-void OutputScheduler::begin_commit(uint64_t serial) {
+// Cursor-plane flips are asynchronous. Record the accepted sequence without
+// touching desktop retry state, fence readiness or the scene submission budget.
+void OutputScheduler::cursor_submitted(uint64_t motion_time) {
+	Submission cursor{};
+	cursor.sequence = output_->commit_seq;
+	cursor.motion_time = motion_time;
+	cursor.cursor_only = true;
+	submission_ = cursor;
+	target_ = 0;
+}
+
+void OutputScheduler::begin_commit(uint64_t serial, uint64_t motion_time) {
 	resubmit_ = false;
 	// Some backends emit synchronous feedback before commit returns.
-	submission_ = Submission{
-		output_->commit_seq + 1, serial, monotonic_now_ns(), target_, waiting_for_source()
-	};
+	Submission scene{};
+	scene.sequence = output_->commit_seq + 1;
+	scene.serial = serial;
+	scene.submitted = monotonic_now_ns();
+	scene.predicted = target_;
+	scene.latest_pending = waiting_for_source();
+	scene.motion_time = motion_time;
+	submission_ = scene;
 }
 
 void OutputScheduler::end_commit(bool success) {
@@ -192,6 +208,12 @@ void OutputScheduler::presented(const wlr_output_event_present& event) {
 	const uint32_t sequence_delta = event.seq - last_sequence_;
 	const bool have_sequence = last_sequence_ && event.seq && sequence_delta < 0x80000000u;
 	last_sequence_ = event.seq;
+
+	if (submitted.motion_time && when >= submitted.motion_time)
+		trace_cursor_latency(output_->name, when - submitted.motion_time);
+	if (submitted.cursor_only)
+		return;
+
 	const bool repeated = confirmed_serial_ == submitted.serial;
 	confirmed_serial_ = submitted.serial;
 	const bool late = submitted.predicted && when > submitted.predicted + interval / 2;

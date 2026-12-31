@@ -8,6 +8,7 @@
 #include <mutex>
 #include "embedder_state.hpp"
 #include "output/output_scheduler.hpp"
+#include "output/cursor_presentation.hpp"
 #include "util/fence_diagnostics.hpp"
 #include "swap_chain.hpp"
 #include "util/wlr/wlr_helpers.hpp"
@@ -31,11 +32,11 @@ struct ZenithOutput {
 	wl_listener destroy{};
 	wl_listener present_listener{};
 	zenith::render::OutputScheduler scheduler;
+	zenith::render::CursorPresentation cursor_presentation;
 	bool software_cursor_locked = false;
 	bool attach_render_locked = false;
 	bool cursor_mode_logged = false;
 	bool last_software_cursor_active = false;
-	bool cursor_frame_pending = false;
 	bool cursor_cleanup_pending = false;
 	bool cursor_visible_last_event = false;
 

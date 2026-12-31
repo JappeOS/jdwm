@@ -272,9 +272,16 @@ uint64_t SwapChain<T>::end_write(array_view<FlutterRect> damage, int ready_fence
 }
 
 template<class T>
-std::shared_ptr<Slot<T>> SwapChain<T>::start_read_slot(bool* latest_pending) {
-	std::scoped_lock lock(mutex);
+std::shared_ptr<Slot<T>> SwapChain<T>::start_read_slot(bool* latest_pending, uint64_t after_serial) {
 	if (latest_pending != nullptr) *latest_pending = false;
+
+	// Unchanged desktop: no slot access or contention with the raster thread.
+	// A concurrent publication schedules another output frame. A newer serial
+	// is only a hint and all slot reads below still require the chain lock.
+	if (after_serial && next_frame_serial.load(std::memory_order_relaxed) - 1 <= after_serial)
+		return nullptr;
+
+	std::scoped_lock lock(mutex);
 	if (latest_buffer == nullptr) {
 		return nullptr;
 	}
@@ -287,12 +294,18 @@ std::shared_ptr<Slot<T>> SwapChain<T>::start_read_slot(bool* latest_pending) {
 		std::shared_ptr<Slot<T>> ready;
 		for (const auto& candidate : slots) {
 			if ((write_in_progress && candidate == write_buffer) ||
-			    candidate->frame_serial.load() == 0) continue;
+			    candidate->frame_serial.load() <= after_serial) continue;
 			if ((ready == nullptr || candidate->frame_serial.load() > ready->frame_serial.load()) &&
 			    candidate->is_ready_nonblocking()) ready = candidate;
 		}
-		if (ready != nullptr) slot = ready;
+
+		if (after_serial && !ready)
+			return nullptr;
+
+		if (ready != nullptr)
+			slot = ready;
 	}
+	
 	// Pin under the same mutex used by the writer's selection. Pinning only
 	// after output commit leaves a race where this slot can be overwritten
 	// while the output is checking its fence or submitting its buffer.
